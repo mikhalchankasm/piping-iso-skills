@@ -1,0 +1,7 @@
+{
+  "name": "piping-iso-skills",
+  "version": "0.1.0",
+  "description": "Piping isometrics from any source: sketch, drawing, PCF or STEP to a checked DXF, PDF and lists",
+  "license": "MIT",
+  "keywords": ["piping", "isometric", "pcf", "step", "dxf", "spool"]
+}

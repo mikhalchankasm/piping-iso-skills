@@ -1,0 +1,22 @@
+{
+ "title": "100-CW-1001", "source": "invented example", "lang": "en", "dn": 100, "elbow": 152, "start": "A",
+ "legs": [
+  {"from": "A", "to": "B", "go": "U", "len": 1500, "read": [52, 229, 350, 869], "flow": 1,
+   "items": [{"type": "flange", "at": 26, "len": 52, "face": "a", "pos": 3, "text": ["Nozzle N2, DN80"], "dim": true},
+             {"type": "reducer", "at": 166.5, "len": 229, "big": "b", "pos": 4, "dn": [100, 80]},
+             {"type": "valve", "kind": "check", "ends": "bw", "at": 456, "len": 350, "pos": 6, "text": ["NRV-101"]}],
+   "welds": [52, 281]},
+  {"from": "B", "to": "C", "go": "E", "len": 3200, "read": [1200, 229, 1771], "flow": 1,
+   "items": [{"type": "flange", "at": 1174, "len": 52, "face": "b", "joint": [3, 7, 8]},
+             {"type": "valve", "kind": "gate", "at": 1314.5, "len": 229, "pos": 5, "text": ["HV-101"]},
+             {"type": "flange", "at": 1455, "len": 52, "face": "a", "joint": [3, 7, 8]}]},
+  {"from": "C", "to": "D", "go": "N", "len": 6000, "read": [1500, 3000, 1500], "flow": 1,
+   "items": [{"type": "support", "kind": "guide", "at": 1500, "pos": 9}, {"type": "support", "kind": "anchor", "at": 4500, "pos": 10}]},
+  {"from": "D", "to": "E", "go": "U", "len": 900, "flow": 1},
+  {"from": "E", "to": "F", "go": "E", "len": 2400, "flow": 1}
+ ],
+ "nodes": {"A": {"elev": 800}, "B": {"pos": 2}, "C": {"pos": 2}, "D": {"pos": 2}, "E": {"pos": 2, "text": "EL +3.200", "elev": 3200}},
+ "ends": {"A": {"type": "open"}, "F": {"type": "cont", "text": ["CONTINUES ON 100-CW-1002"]}},
+ "materials": [{"pos": 1, "text": "Pipe DN100"}, {"pos": 2, "text": "Elbow 90 LR DN100"}, {"pos": 3, "text": "Flange WN PN16"}, {"pos": 4, "text": "Reducer DN100x80"},
+  {"pos": 5, "text": "Gate valve DN100 PN16"}, {"pos": 6, "text": "Check valve DN100 PN16"}, {"pos": 7, "text": "Gasket DN100 PN16"}, {"pos": 8, "text": "Bolt set M16"}, {"pos": 9, "text": "Guide"}, {"pos": 10, "text": "Anchor"}]
+}

@@ -1,0 +1,11 @@
+{"title": "80-HW-12", "source": "sketch.jpg (invented, computer-made)", "lang": "en", "dn": 80, "elbow": 114, "start": "A", 
+ "legs": [
+  {"from": "A", "to": "B", "go": "U", "len": 1100, "read": [1100], "flow": 1, "items": [{"type": "flange", "at": 34, "len": 68, "face": "a", "joint": [3, 7, 8]}]}, 
+  {"from": "B", "to": "C", "go": "E", "len": 1850, "read": [780, 203, 867], "flow": 1, "items": [{"type": "flange", "at": 746, "len": 68, "face": "b", "joint": [3, 7, 8]}, {"type": "valve", "kind": "gate", "at": 881.5, "len": 203, "pos": 4, "text": ["Gate valve"]}, {"type": "flange", "at": 1017, "len": 68, "face": "a", "joint": [3, 7, 8]}]}, 
+  {"from": "C", "to": "D", "go": "N", "len": 2700, "read": [1300, 1400], "read_total": 2600, "flow": 1, "items": [{"type": "support", "kind": "guide", "at": 1300, "pos": 6}]}, 
+  {"from": "D", "to": "E", "go": "D", "len": 700, "read": [700], "flow": 1, "items": [{"type": "flange", "at": 214.5, "len": 68, "face": "b", "joint": [3, 7, 8], "approx": true}, {"type": "valve", "kind": "ball", "at": 350, "len": 203, "pos": 5, "text": ["Ball valve"], "operator": null, "approx": true}, {"type": "flange", "at": 485.5, "len": 68, "face": "a", "joint": [3, 7, 8], "approx": true}]}, 
+  {"from": "E", "to": "F", "go": "W", "len": 950, "approx": true, "flow": 1}], 
+ "nodes": {"A": {"elev": 600, "text": "EL +0.600"}, "B": {"pos": 2, "text": "EL +1.700", "elev": 1700}, "C": {"pos": 2}, "D": {"pos": 2}, "E": {"pos": 2, "text": "EL +1.000", "elev": 1000}}, 
+ "ends": {"A": {"type": "open", "text": ["FROM PUMP P-2, DN80"]}, "F": {"type": "cont", "text": ["TO TANK T-3"]}}, 
+ "unsure": ["The run to tank T-3 has no length on the sketch: taken from its proportions.", "Ball valve: position and length are not given. Drawn in the middle, 203 long like the gate valve.", "Assumed: flanged valves with weld neck flanges Class 150, 68 long; long radius elbows, 114 centre to end."], 
+ "materials": [{"pos": 1, "text": "Pipe DN80"}, {"pos": 2, "text": "Elbow 90 LR DN80"}, {"pos": 3, "text": "Flange WN DN80 Class 150"}, {"pos": 4, "text": "Gate valve DN80"}, {"pos": 5, "text": "Ball valve DN80"}, {"pos": 6, "text": "Guide"}, {"pos": 7, "text": "Gasket DN80 Class 150"}, {"pos": 8, "text": "Bolt set DN80 Class 150"}]}

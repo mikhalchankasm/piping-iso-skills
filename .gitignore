@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+/out/
+# client data never goes into the repository
+/work/
+*.step
+*.stp
+*.pcf
+*.rvm
+*.ifc
+*.dwg

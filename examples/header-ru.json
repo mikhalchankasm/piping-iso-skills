@@ -1,0 +1,20 @@
+{
+ "title": "50-В1-2001", "source": "выдуманный пример", "lang": "ru", "dn": 50, "elbow": 75, "tee": 50, "start": "A", "axes": {"x": "X", "y": "Y (С)", "z": "Z"},
+ "legs": [
+  {"from": "A", "to": "T1", "go": "N", "len": 2400, "flow": 1},
+  {"from": "T1", "to": "T2", "go": "N", "len": 1800, "flow": 1},
+  {"from": "T2", "to": "D", "go": "N", "len": 1200, "flow": 1, "items": [{"type": "cap", "at": 1200}]},
+  {"from": "T1", "to": "B1", "go": "E", "len": 400},
+  {"from": "B1", "to": "B2", "go": "D", "len": 1100, "read": [350, 180, 570],
+   "items": [{"type": "valve", "kind": "ball", "ends": "bw", "at": 440, "len": 180, "text": ["КШ-1"]}]},
+  {"from": "B2", "to": "B3", "go": "E", "len": 700},
+  {"from": "T2", "to": "C1", "go": "U", "len": 300},
+  {"from": "C1", "to": "C2", "go": "W", "len": 900},
+  {"from": "C2", "to": "C3", "go": "D", "len": 1500, "approx": true},
+  {"from": "C3", "to": "C4", "go": "W", "len": 600}
+ ],
+ "nodes": {"T1": {"text": "Тройник 50"}, "T2": {"text": "Тройник 50"}},
+ "ends": {"A": {"type": "cont", "text": ["ПРОДОЛЖЕНИЕ С 50-В1-2000"]}, "D": {"type": "open"},
+          "B3": {"type": "open", "text": ["К насосу Н-1"]}, "C4": {"type": "open", "text": ["К насосу Н-2"]}},
+ "unsure": ["длина опуска 1500 к насосу Н-2 не подписана"]
+}

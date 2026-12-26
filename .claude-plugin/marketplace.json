@@ -1,0 +1,5 @@
+{
+  "name": "piping-iso-skills",
+  "owner": {"name": "piping-iso-skills contributors"},
+  "plugins": [{"name": "piping-iso-skills", "source": "./", "description": "Piping isometrics from a sketch, drawing, PCF or STEP"}]
+}
