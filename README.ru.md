@@ -28,7 +28,7 @@ pip install -r skills/piping-isometric/requirements.txt
 - **Скопировать скиллы**: положите все три папки из `skills/` рядом в папку скиллов агента.
 - **Без агента**: `python skills/piping-isometric/scripts/iso_run.py examples/header-ru.json -o out`
 
-Для STEP нужно ещё `pip install -r skills/piping-isometric/requirements-step.txt`.
+Для STEP нужно ещё `pip install -r skills/piping-isometric/requirements-step.txt` (Python 3.10–3.13).
 
 ## Что внутри
 

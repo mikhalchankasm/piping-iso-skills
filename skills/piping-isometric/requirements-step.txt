@@ -1,2 +1,2 @@
 -r requirements.txt
-cadquery-ocp
+cadquery-ocp>=7.9,<8

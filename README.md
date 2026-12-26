@@ -28,7 +28,7 @@ The agent finds its way through `AGENTS.md`. Alternatives:
 - **Copy the skills**: put all three folders from `skills/` side by side into your agent's skills folder.
 - **Without an agent**: `python skills/piping-isometric/scripts/iso_run.py examples/pump-discharge.json -o out`
 
-For STEP models also `pip install -r skills/piping-isometric/requirements-step.txt`.
+For STEP models also `pip install -r skills/piping-isometric/requirements-step.txt` (Python 3.10 to 3.13).
 
 ## What is inside
 

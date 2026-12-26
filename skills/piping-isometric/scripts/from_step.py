@@ -1,4 +1,4 @@
-"""STEP model of a pipe line -> iso.json. Needs a CAD kernel: pip install cadquery-ocp
+"""STEP model of a pipe line -> iso.json. Needs a CAD kernel: pip install "cadquery-ocp>=7.9,<8"
 
 Parts are recognised by name first (English and Russian words), then by shape: a torus is an elbow, a
 plain hollow cylinder a pipe, a cone a reducer, a disc with bolt holes a flange. What stays unknown is
