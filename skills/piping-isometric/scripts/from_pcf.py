@@ -79,6 +79,25 @@ def bolt_units(bl):
     return out, warn
 
 
+def not_read(bl):
+    """One warning about insulation, tracing and WELD records, or none. Empty fields and OFF say there is nothing to read."""
+    found = []
+    for word in ("INSULATION", "TRACING"):
+        specs, seen = [], False
+        for k, v, sub in bl:
+            for k2, v2 in [(k, v), *sub]:
+                if k2 in (word + "-ON", word + "-SYMBOL") or k2.split("-")[0] == word and v2.upper() not in ("", "OFF", "NO", "NONE", "0"):
+                    seen = True
+                    if k2 == word + "-SPEC" and v2 and v2 not in specs:
+                        specs.append(v2)
+        if seen:
+            found.append(word.lower() + (f" ({', '.join(specs)})" if specs else ""))
+    welds = sum(k == "WELD" for k, _, _ in bl)
+    if welds:
+        found.append(f"WELD records: {welds} (welds are set at the joints of the parts, check their number)")
+    return ["in the file but not read: " + "; ".join(found)] if found else []
+
+
 def nominal(inches):
     """DN of a nominal size in inches, None when there is no such size."""
     size = round(inches, 4)
@@ -158,7 +177,7 @@ def convert(path, lang="en"):
     bl = blocks(path)
     ks, kb, issues = units(bl)
     kbolt, more = bolt_units(bl)
-    issues += more
+    issues += more + not_read(bl)
     ru = lang == "ru"
     desc, listed = material_list(bl)
     parts, ends, unknown, title = [], [], [], ""

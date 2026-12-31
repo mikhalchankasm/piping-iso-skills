@@ -97,3 +97,29 @@ def test_missing_units_are_reported(tmp_path):
     got, warn = facts(pcf(tmp_path, header=""))
     assert got == GOOD
     assert [w.split()[0] for w in warn] == ["UNITS-CO-ORDS", "UNITS-BORE"]
+
+
+WELD = "WELD\n    END-POINT 508 0 0 100\n    END-POINT 508 0 0 100\n    SKEY WW\n"
+
+
+@pytest.mark.parametrize("line, more, said", [
+    ("    INSULATION-SPEC HOT-50\n", "", ["insulation (HOT-50)"]),
+    ("    TRACING-SPEC\n    INSULATION-SPEC   \n    INSULATION OFF\n", "", []),
+    ("    TRACING ON\n", "", ["tracing"]),
+    ("", WELD * 2, ["WELD records: 2"]),
+    ("    TRACING-SPEC ET\n    INSULATION-SPEC H\n", WELD, ["insulation (H)", "tracing (ET)", "WELD records: 1"]),
+])
+def test_what_is_not_read_is_said_once(tmp_path, line, more, said):
+    f = pcf(tmp_path)
+    text = f.read_text(encoding="utf-8")
+    text = text.replace("PIPELINE-REFERENCE TEST-1\n", "PIPELINE-REFERENCE TEST-1\n" + line).replace("MATERIALS\n", more + "MATERIALS\n", 1)
+    f.write_text(text, encoding="utf-8")
+    got, warn = facts(f)
+    assert got == GOOD
+    assert len(warn) == bool(said) and all(part in warn[0] for part in said)
+
+
+def test_a_spec_of_one_part_counts(tmp_path):
+    f = pcf(tmp_path)
+    f.write_text(f.read_text(encoding="utf-8").replace("    SKEY VTBW\n", "    SKEY VTBW\n    INSULATION-SPEC C-30\n"), encoding="utf-8")
+    assert facts(f)[1] == ["in the file but not read: insulation (C-30)"]

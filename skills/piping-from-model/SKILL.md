@@ -18,7 +18,7 @@ Read the warnings: unknown components are drawn as boxes. Coordinates may be in 
 
 - Numeric identifiers up to 999 stay as position numbers, all other materials are numbered in order. One pipe code in two sizes gets two positions.
 - `GASKET` and `BOLT` go to the flange of their joint, or to a mark where there is no flange. The number and size of bolts come only from the file. Several `BOLT` records at one joint become one set with a warning: check that row of the parts list.
-- Not read, and not reported: insulation and tracing, `WELD` records, shop or field category, spool numbers. Ask for them if the drawing needs them.
+- Not read, but reported when the file has them: insulation, tracing, `WELD` records. Not read and not reported: shop or field category, spool numbers. Ask for them if the drawing needs them.
 
 ## STEP
 Needs a CAD kernel once: `pip install -r <piping-isometric>/requirements-step.txt`.
