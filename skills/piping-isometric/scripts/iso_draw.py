@@ -48,6 +48,7 @@ ARROW, GAP = 2.6, 1.0                       # dimension arrow length; gap round 
 ELBOW = 5.0                                 # paper length of an elbow leg (corner to weld dot)
 FLANGE_W, FLANGE_H = 1.3, 3.6               # flange plate: thickness, half height
 DIM_FIRST, DIM_STEP = 11.0, 7.0             # offset of the first chain, distance to the overall one
+KEEP_ROWS = 300.0                           # cost of a support row that is not next to the pipe; less than one overlap
 _font = {}
 
 
@@ -859,10 +860,30 @@ class Sheet:
         for g in iso.legs:
             for end, s in (("a", 0), ("b", 1)):
                 if iso.corner(g[end]) and g[end] not in g["g"].get("bare", []):
-                    c = self.pos[g[end]] + g["u"] * ELBOW * (1 if s == 0 else -1)
-                    if end in g["faces"]:
-                        c = self.P(g, g["faces"][end])
+                    c = self.pos[g[end]] + g["u"] * self.elbow_reach(g, end) * (1 if s == 0 else -1)
                     self.weld_at(c, g, end)
+
+    def elbow_reach(self, g, end):
+        """Paper distance from a corner to its weld. Without pipe behind the elbow the weld sits on the next part."""
+        if end in g["faces"]:
+            return np.linalg.norm(self.P(g, g["faces"][end]) - self.pos[g[end]])
+        size, far, other = self.iso.takeout(g[end], g), "b" if end == "a" else "a", 0.0
+        if not size:
+            return ELBOW
+        if self.iso.corner(g[far]):
+            if g[far] not in g["g"].get("bare", []):
+                return ELBOW                                 # the far elbow has a weld dot of its own
+            other = self.iso.takeout(g[far], g) or 0.0
+        elif len(self.iso.at[g[far]]) > 2:
+            other = self.iso.takeout(g[far], g) or 0.0
+        room = [g["L"] - other]
+        for it in g["items"]:
+            if not it.get("overlay") and it["type"] in ("valve", "reducer", "flange", "bellows", "box", "cap"):
+                room.append(it["s"][0] if end == "a" else g["L"] - it["s"][1])
+        if size <= min(room) - 3:                            # cut_pipe() also ignores gaps under 3 mm
+            return ELBOW
+        at = min([size, *room])
+        return np.linalg.norm(self.P(g, at if end == "a" else g["L"] - at) - self.pos[g[end]])
 
     def pipe_span(self, g, a, b):
         """Keep elbows and tee arms on the fitting layer, including around crossing gaps."""
@@ -873,10 +894,8 @@ class Sheet:
 
         def reach(n, s, sign):
             end = "a" if sign > 0 else "b"
-            if end in g["faces"]:
-                return np.linalg.norm(self.P(g, g["faces"][end]) - self.pos[n])
-            if self.iso.corner(n):
-                return ELBOW
+            if end in g["faces"] or self.iso.corner(n):
+                return self.elbow_reach(g, end)
             if len(self.iso.at[n]) > 2:
                 size = self.iso.takeout(n, g)
                 return np.linalg.norm(self.P(g, s + sign * size) - self.pos[n]) if size else ELBOW
@@ -1193,15 +1212,19 @@ class Sheet:
             chains.append({"g": g, "in": g["stops"], "all": [0.0, g["L"]] if len(g["stops"]) > 2 else None})
         placed = {}
 
+        def rows(c, e, off):
+            sh, dr = self.dim_shapes(c["g"], c["in"], e, off)
+            if c["all"]:
+                s2, d2 = self.dim_shapes(c["g"], c["all"], e, off + DIM_STEP)
+                sh, dr = sh + s2, dr + d2
+            return sh, dr
+
         def best(c, own):
             g, top = c["g"], None
             mid = (self.P(g, 0) + self.P(g, g["L"])) / 2
             for e, k in self.dim_dirs(g):
                 for off in (DIM_FIRST, 14.0, 17.5, 21.0, 25.0, 30.0):
-                    sh, dr = self.dim_shapes(g, c["in"], e, off)
-                    if c["all"]:
-                        s2, d2 = self.dim_shapes(g, c["all"], e, off + DIM_STEP)
-                        sh, dr = sh + s2, dr + d2
+                    sh, dr = rows(c, e, off)
                     base = off * 1.5 + (0 if e.dot(mid - self.centre) > 0 else 14)
                     if top is None or base < top[0]:
                         v = base + self.paper.cost(sh, {own, f"leg{g['i']}"}, 1e18 if top is None else top[0])
@@ -1215,14 +1238,20 @@ class Sheet:
                 placed[i] = best(c, own)
                 for kind, p in placed[i][1]:
                     self.paper.add(own, kind, p)
-        for _, _, dr, e, _ in placed.values():
-            for d in dr:
-                self.draw_dim(e, *d)
+        chosen = {c["g"]["i"]: {"own": f"dim{i}", "pipe": f"leg{c['g']['i']}", "e": placed[i][3], "off": placed[i][4], "draw": placed[i][2],
+                                "rows": lambda e, off, c=c: rows(c, e, off)} for i, c in enumerate(chains)}
+        supports = self.support_dimensions(chosen)
+        for c in chosen.values():
+            for d in c["draw"]:
+                self.draw_dim(c["e"], *d)
+        if supports and "ISO_DIM_SUPPORT" not in self.doc.layers:
+            self.doc.layers.add("ISO_DIM_SUPPORT", lineweight=LW_THIN)
+        for e, args in supports:
+            self.draw_dim(e, *args, layer="ISO_DIM_SUPPORT")
 
-        self.support_dimensions()
-
-    def support_dimensions(self):
-        """Dimension support axes independently of the fitting and overall chains."""
+    def support_dimensions(self, chosen):
+        """Dimension support axes. On the side of a leg's own rows they go next to the pipe and push those rows out."""
+        placed = []
         baseline = self.iso.support_mode == "baseline"
         for run in self.iso.support_runs():
             g0, reverse = run[0]
@@ -1258,10 +1287,13 @@ class Sheet:
                                         start=last_at)
                 spans.append((last, self.P(g0, closure[-1]), label))
             best = None
+            legs = [chosen[g["i"]] for g, _ in run if g["i"] in chosen]
+            depth = DIM_STEP * (len(spans) if baseline else 1)
             for e, _ in self.dim_dirs(g0):
+                # Two paper axes can point to the same side of a pipe, so compare sides, not directions.
+                near = [c for c in legs if (u[0] * e[1] - u[1] * e[0]) * (u[0] * c["e"][1] - u[1] * c["e"][0]) > 0]
                 for off in (11, 15, 19, 23, 27, 31, 36, 42, 49, 57):
-                    cost = off * 1.5
-                    if best and cost >= best[0]:
+                    if best and off * 1.5 >= best[0]:
                         continue
                     shapes, draw = [], []
                     for i, (a, b, text) in enumerate(spans):
@@ -1269,16 +1301,33 @@ class Sheet:
                         sh, dr = self.dimension_row(u, [a, b], [text], e, height)
                         shapes.extend(sh)
                         draw.extend(dr)
-                    cost += self.paper.cost(shapes)
+                    # A crowded leg may have no clean place further out: then its rows stay where they are.
+                    cost = off * 1.5 + self.paper.cost(shapes) + (KEEP_ROWS if near else 0)
                     if best is None or cost < best[0]:
-                        best = cost, shapes, draw, e
-            _, shapes, draw, e = best
+                        best = cost, shapes, draw, e, []
+                    if not near:
+                        continue
+                    skip = {c["own"] for c in near}
+                    moved = [(c, max(off + depth, c["off"])) for c in near]
+                    cost = off * 1.5 + self.paper.cost(shapes, skip) + sum(1.5 * (to - c["off"]) for c, to in moved)
+                    moved = [(c, to, *c["rows"](e, to)) for c, to in moved]
+                    values = Paper((-1e9, -1e9, 1e9, 1e9))   # the pushed rows must not run through the support values
+                    for kind, poly in shapes:
+                        if kind == "text":
+                            values.add("support", kind, poly)
+                    cost += sum(self.paper.cost(sh, skip | {c["pipe"]}) + values.cost(sh) for c, _, sh, _ in moved)
+                    if cost < best[0]:
+                        best = cost, shapes, draw, e, moved
+            _, shapes, draw, e, moved = best
+            for c, to, sh, dr in moved:
+                self.paper.drop(c["own"])
+                c["e"], c["off"], c["draw"] = e, to, dr
+                for kind, poly in sh:
+                    self.paper.add(c["own"], kind, poly)
             for kind, poly in shapes:
                 self.paper.add(f"support-dim{g0['i']}", kind, poly)
-            if "ISO_DIM_SUPPORT" not in self.doc.layers:
-                self.doc.layers.add("ISO_DIM_SUPPORT", lineweight=LW_THIN)
-            for args in draw:
-                self.draw_dim(e, *args, layer="ISO_DIM_SUPPORT")
+            placed += [(e, args) for args in draw]
+        return placed
 
     def draw_dim(self, e, pa, pb, A, B, m, r, obl, half, txt, changed, layer="ISO_DIM"):
         """A real DIMENSION entity whose picture is ours: oblique extension lines and the chosen text offset."""
@@ -1479,7 +1528,7 @@ class Sheet:
                 legend = ("Ш — сварные швы. <n> — номер отрезка в ведомости резов. Лист не в масштабе."
                           if d.get("lang") == "ru" else "W - welds. <n> - piece number in the cut list. Not to scale.")
             out.append(legend)
-            if d.get("materials") and any(x.get("pos") is not None or x.get("joint") for g in d["legs"] for x in g.get("items", [])):
+            if (self.spec or d.get("materials")) and self.has_positions():
                 out[-1] += " " + w["pos"]
         if any(x.get("approx") for g in d["legs"] for x in (g, *g.get("items", []))):
             out.append(w["approx"])
@@ -1495,6 +1544,24 @@ class Sheet:
                 row += (" " if row else "") + word
             rows.append(row)
         return rows
+
+    def pipe_callouts(self):
+        """Pipe pieces that carry a boxed position: the first piece of every position."""
+        by_dn, out, seen = iso_parts.pipe_positions(self.iso) if self.spec else {}, {}, set()
+        for g in self.iso.legs if self.spec else []:
+            for pc in g["g"].get("pieces", []):
+                q = g["g"].get("pipe_pos", self.iso.d.get("pipe_pos"))
+                if q is None:
+                    q = by_dn.get(iso_parts.piece_bore(self.iso, g, pc))
+                if q is not None and str(q) not in seen:
+                    seen.add(str(q))
+                    out[id(pc)] = str(q)
+        return out
+
+    def has_positions(self):
+        """Whether any boxed position number is printed: parts, elbows and tees, pipes."""
+        parts = [it for g in self.iso.legs for it in g["items"]] + list(self.iso.d.get("nodes", {}).values())
+        return any(x.get("pos") is not None or x.get("joint") for x in parts) or bool(self.pipe_callouts())
 
     def specification(self):
         """A reserved right-hand column. Keep every row editable and checkable as DXF text."""
@@ -1614,17 +1681,12 @@ class Sheet:
     # -- information carried by the labels
     def annotate(self):
         iso, n = self.iso, 0
-        labelled_pipes = set()
-        positions_by_dn = iso_parts.pipe_positions(iso) if self.spec else {}
+        callouts = self.pipe_callouts()
         for g in iso.legs:
             # numbered pipe pieces with their cut length, right on the pipe
             for pc in g["g"].get("pieces", []):
-                q = g["g"].get("pipe_pos", iso.d.get("pipe_pos"))
-                if q is None and self.spec:
-                    q = positions_by_dn.get(iso_parts.piece_bore(iso, g, pc))
-                if self.spec and q is not None and str(q) not in labelled_pipes:
-                    self.label(self.P(g, (pc["a"] + pc["b"]) / 2), [str(q)], box=True, layers=["ISO_PIPE"])
-                    labelled_pipes.add(str(q))
+                if id(pc) in callouts:
+                    self.label(self.P(g, (pc["a"] + pc["b"]) / 2), [callouts[id(pc)]], box=True, layers=["ISO_PIPE"])
                 label = f"<{pc['no']}>"
                 if self.piece_label != "number" and pc.get("cut"):
                     label += (" L=" if self.piece_label == "length" else " ") + str(pc["cut"])
