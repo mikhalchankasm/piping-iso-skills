@@ -1164,7 +1164,8 @@ class Sheet:
             if not f:
                 continue
             busy = [0.0] + [t for it in g["items"] for t in it["s"]] + [g["L"]]
-            a, b = max(zip(busy, busy[1:]), key=lambda q: np.interp(q[1], *g["map"]) - np.interp(q[0], *g["map"]))
+            # Rounded, so that of two equal stretches the last is taken and not the one a rounding error prefers.
+            a, b = max(reversed(list(zip(busy, busy[1:]))), key=lambda q: round(float(np.interp(q[1], *g["map"]) - np.interp(q[0], *g["map"])), 3))
             pa, pb = self.P(g, a), self.P(g, b)
             if np.linalg.norm(pb - pa) < 16:
                 continue
