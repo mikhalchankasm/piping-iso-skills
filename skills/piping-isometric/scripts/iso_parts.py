@@ -161,7 +161,7 @@ def collect(iso):
         kind = "elbow" if iso.corner(k) else "tee" if len(connections) > 2 else None
         if len(connections) == 1 and iso.ends.get(k, {}).get("type") == "cap":
             g, end = connections[0]
-            if not any(it["type"] == "cap" and abs(it["at"] - end * g["L"]) < 2 for it in g["items"]):
+            if not any(it["type"] == "cap" and min(abs(s - end * g["L"]) for s in it["s"]) < 2 for it in g["items"]):
                 kind = "cap"
         if kind:
             q = str(d.get("nodes", {}).get(k, {}).get("pos", ""))

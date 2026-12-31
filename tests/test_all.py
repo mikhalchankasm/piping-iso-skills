@@ -136,6 +136,25 @@ def test_tees_caps_and_field_welds():
     assert any("tee size" in w for w in iso_validate.check(d)[1])
 
 
+@pytest.mark.parametrize("end", [{}, {"type": "cap"}, {"type": "open"}])
+@pytest.mark.parametrize("back", [False, True])
+def test_cap_with_a_length_is_not_pipe(tmp_path, end, back):
+    """The cap used to be cut as pipe, and its weld was lost."""
+    cap = {"type": "cap", "at": 20 if back else 820, "len": 40}
+    capped = {"from": "C", "to": "B", "go": "S", "len": 840, "items": [cap]} if back else {"from": "B", "to": "C", "go": "N", "len": 840, "items": [cap]}
+    legs = [{"from": "A", "to": "B", "go": "E", "len": 1000}, capped]
+    d = {"dn": 50, "elbow": 76, "legs": legs[::-1] if back else legs, "ends": {"C": end} if end else {}}
+    if back:
+        d["legs"][1] = {"from": "B", "to": "A", "go": "W", "len": 1000}
+    iso = iso_draw.Iso(d)
+    leg = next(g for g in iso.legs if g["items"])
+    assert sorted(row[1] for row in iso_parts.cuts(iso)) == [724, 924]
+    assert leg["g"]["welds"] == [40 if back else 800] and len(list(iso.weld_list())) == 3
+    assert [p.qty for p in iso_parts.collect(iso) if p.kind == "cap"] == ["1"]
+    assert not iso_validate.check(d)[0]
+    clean(d, tmp_path / "s")
+
+
 def test_conflict_and_guesses_reach_the_sheet(tmp_path):
     d = ex("sketch.json")
     assert any("contradicts itself" in w for w in iso_validate.check(d)[1])

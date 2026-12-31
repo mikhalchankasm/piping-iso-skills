@@ -48,7 +48,8 @@ Two legs meeting at an angle make an elbow with its two welds; three legs make a
 | `reducer` | `big`: `a` or `b`; `ecc`: true; `flat`: top or bottom; `dn`: [large, small] |
 | `support` | `kind`: guide anchor rest clamp bearing. Place `at` on the support or clamp axis. |
 | `olet` | branch boss; `go`: direction of the branch; `branch`: label rows |
-| `orifice`, `bellows`, `cap` | |
+| `orifice`, `bellows` | |
+| `cap` | at the end of a leg. With `len` the pipe ends where the cap begins; without it the cap takes no length |
 | `box` | anything else; label it |
 | `mark` | no symbol, only a label |
 
