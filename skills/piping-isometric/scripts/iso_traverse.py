@@ -4,18 +4,17 @@ import csv
 import json
 import math
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 
 import iso_book
 import iso_check
-import iso_draw
-import iso_lists
 import iso_parts
 import iso_schema
 import iso_validate
-from iso_draw import V, tw
+from iso_canvas import Canvas
+from iso_line import Line, V
+from iso_paper import H_DIM, tw
 
 
 def number(x):
@@ -131,7 +130,7 @@ def prepare(data):
         if errors or any("separate pieces" in w for w in notes):
             raise ValueError(f"{name}: {errors or notes}")
         warnings.extend(f"{name}: {w}" for w in notes)
-        iso = iso_draw.Iso(line)
+        iso = Line(line)
         for g, it in iso.supports:
             if "traverse_id" in it:
                 frame = frames[it["traverse_id"]]
@@ -181,13 +180,13 @@ def section(frame, paper, ru):
     W, H = iso_book.PAPER[paper]
     note = ("Схема расположения труб. Размеры в мм. Металлоконструкции учтены один раз. Крепёж указан на листах линий."
             if ru else "Pipe layout in mm. Steel counted once. Local hardware listed on line sheets.")
-    data = dict(legend=False, legs=[], notes=[note])
+    notes = [note]
     if any(p["approx"] for p in points):
-        data["notes"].append("Привязки ориентировочные. Проверить на месте." if ru else
-                             "Approximate locations. Verify on site.")
-    style = SimpleNamespace(d=data, words={}, rounding=None, above=True, highlight=False)
-    sh = iso_draw.Sheet(style, (W, H))
-    sh.frame()
+        notes.append("Привязки ориентировочные. Проверить на месте." if ru else
+                     "Approximate locations. Verify on site.")
+    sh = Canvas((W, H), above=True)
+    sh.border()
+    sh.write_notes(sh.wrap(notes, W - 40))
     for layer in ("ISO_SUPPORTS", "ISO_SPEC", "ISO_DIM_SUPPORT", "ISO_AXIS"):
         sh.doc.layers.add(layer, lineweight=18)
     left, right, top = 20, W - 20, H - 23
@@ -255,7 +254,7 @@ def section(frame, paper, ru):
         A, B = x0 + a * scale, x0 + b * scale
         h = y - (46 if b - a == length else 26)
         value = mm(round(b-a, 3))
-        if tw(value, iso_draw.H_DIM) + 4 > B-A:
+        if tw(value, H_DIM) + 4 > B-A:
             raise ValueError(f"{tag}: dimension {value} too close for {paper}")
         sh.draw_dim(V(0,-1), V(A,y-4), V(B,y-4), V(A,h), V(B,h), V((A+B)/2,h+3.5),
                     V(1,0), 0, 0, value, False, "ISO_DIM_SUPPORT")
@@ -282,7 +281,7 @@ def release(data, out, paper=None):
             sheets = report["sheets"]
         else:
             line["sheet"] = iso_book.PAPER[size]
-            model = iso_draw.Iso(line)
+            model = Line(line)
             line["weld_names"] = [name for name, _, _ in model.named_welds()]
             sheets = [iso_book.layout(line, stem)]
         for j, sheet in enumerate(sheets, 1):

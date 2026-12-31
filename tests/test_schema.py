@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills/piping-isometric/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import iso_draw
+import iso_layout
 import iso_schema
 import iso_traverse
 import iso_validate
@@ -47,7 +48,7 @@ def places(d):
 
 
 def test_item_types_match_the_drawing():
-    assert set(iso_schema.ITEMS) == set(iso_draw.SYM_LEN)
+    assert set(iso_schema.ITEMS) == set(iso_layout.SYM_LEN)
 
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=lambda p: p.stem)

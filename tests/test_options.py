@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/piping-isometric/scripts"))
 import from_pcf
 import iso_book
+import iso_dims
 import iso_draw
 import iso_lists
 import iso_parts
@@ -151,7 +152,7 @@ def test_balanced_rounding_resets_at_chain_origin():
     dims = sheet.msp.query('DIMENSION[layer=="ISO_DIM_SUPPORT"]')
     assert [e.dxf.text for e in dims] == ["685", "690", "395"]
     assert d == original
-    assert iso_draw.dimension_label(2, model.rounding, start=10) == ("2", False)
+    assert iso_dims.dimension_label(2, model.rounding, start=10) == ("2", False)
     d["dimensions"]["supports"] = "baseline"
     sheet = iso_draw.Sheet(iso_draw.Iso(d))
     sheet.compose()

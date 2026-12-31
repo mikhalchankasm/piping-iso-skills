@@ -1,0 +1,26 @@
+"""What the drawing says, in both languages."""
+
+WORDS = {
+    "en": {"weld": "W", "legend": "W - welds along the route. <n> L - pipe piece and its cut length, mm. Not to scale.",
+           "approx": "~ - taken from the picture or assumed, not a given dimension.", "unsure": "TO CONFIRM: ",
+           "pos": "Numbers in boxes: see the parts list.", "sum": "{} = {:g}, but the overall dimension in the source is {:g}",
+           "legend_plain": "W - welds. The number after <n> is the cut length in mm. Not to scale.",
+           "legend_number": "W - welds. <n> - piece number in the cut list. Not to scale.",
+           "rounded": "Dimensions rounded {} {} mm. Cut lengths unchanged.", "red": " Changed dimensions in red.",
+           "nearest": "to the nearest", "up": "up to a multiple of", "balanced": "by cumulative distance to the nearest",
+           "rounded_sum": "After rounding the chain adds up to {:f} mm, overall {:f} mm.",
+           "bill": "BILL OF MATERIALS", "bill_head": ("Pos", "Description", "Qty"), "set": " set", "piece": " pc",
+           "partial": "* Only known cut lengths included.", "unknown": "? Cut length unknown.",
+           "cuts": "CUT LIST", "cuts_head": ("Piece", "DN", "Cut length, mm")},
+    "ru": {"weld": "Ш", "legend": "Ш — сварные швы по ходу трубы. <n> L — отрезок трубы и длина реза, мм. Длины на листе не в масштабе.",
+           "approx": "~ — снято с картинки или принято, а не задано размером.", "unsure": "УТОЧНИТЬ: ",
+           "pos": "Номера в рамках — позиции ведомости деталей.", "sum": "{} = {:g}, а общий размер в источнике {:g}",
+           "legend_plain": "Ш — сварные швы. После <n> указана длина реза в мм. Лист не в масштабе.",
+           "legend_number": "Ш — сварные швы. <n> — номер отрезка в ведомости резов. Лист не в масштабе.",
+           "rounded": "Размеры округлены {} с шагом {} мм. Длины резов не изменены.", "red": " Красным выделены изменённые размеры.",
+           "nearest": "до ближайшего значения", "up": "вверх", "balanced": "с переносом остатка",
+           "rounded_sum": "После округления сумма цепочки {:f} мм, общий размер {:f} мм.",
+           "bill": "СПЕЦИФИКАЦИЯ", "bill_head": ("Поз.", "Наименование", "Кол-во"), "set": " компл.", "piece": " шт.",
+           "partial": "* Учтены только известные длины реза.", "unknown": "? Нет данных для расчёта длины.",
+           "cuts": "ВЕДОМОСТЬ РЕЗОВ", "cuts_head": ("Отрезок", "DN", "Длина реза, мм")},
+}

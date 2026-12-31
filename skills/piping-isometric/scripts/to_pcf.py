@@ -12,7 +12,7 @@ import numpy as np
 
 import iso_parts
 import iso_schema
-from iso_draw import Iso, direction
+from iso_line import Line, direction
 
 VALVE = {"gate": "VT", "globe": "VG", "ball": "VB", "check": "VC", "butterfly": "VY", "needle": "VN", "plug": "VP", "3way": "V3"}
 END = {"flanged": "FL", "bw": "BW", "sw": "SW", "threaded": "SC"}
@@ -21,7 +21,7 @@ GUESS = "COMPONENT-ATTRIBUTE7 ISO-APPROXIMATE="
 
 def convert(data, dn=None, elbow_r=None, notes=None):
     """PCF text. notes: a list that receives what was not known exactly. elbow_r: None assumes 1.5 bores."""
-    iso, notes = Iso(data), [] if notes is None else notes
+    iso, notes = Line(data), [] if notes is None else notes
     out = ["ISOGEN-FILES ISOGEN.FLS", "UNITS-BORE MM", "UNITS-CO-ORDS MM", "UNITS-BOLT-LENGTH MM", "UNITS-BOLT-DIA MM", "UNITS-WEIGHT KGS",
            f"PIPELINE-REFERENCE {data.get('title') or 'LINE'}"]
     dn0 = dn or data.get("dn")

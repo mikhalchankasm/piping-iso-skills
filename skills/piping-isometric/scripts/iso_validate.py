@@ -10,10 +10,10 @@ import sys
 
 import numpy as np
 
-import iso_draw
 import iso_parts
 import iso_schema
-from iso_draw import Iso, direction, load
+from iso_dims import Dimensions
+from iso_line import NO_PIPE, direction
 
 
 def distance(a, b, c, d):
@@ -27,11 +27,8 @@ def distance(a, b, c, d):
     return float(np.linalg.norm(w + u * s - v * t))
 
 
-def check(d, tol=2.0):
-    err, warn = iso_schema.check(d)
-    if err:
-        return err, warn
-    warn += d.get("import_warnings", [])
+def reach(d, err):
+    """Every leg must continue the ones before it."""
     legs = d["legs"]
     known = set(d.get("points", {})) or {legs[0]["from"]}
     for i, g in enumerate(legs):
@@ -47,13 +44,9 @@ def check(d, tol=2.0):
         known.add(g["to"])
     if d.get("start") and not any(d["start"] in (g["from"], g["to"]) for g in legs):
         err.append(f"start: no leg has the node {d['start']}")
-    if err:
-        return err, warn
 
-    try:
-        iso = Iso(d)
-    except ValueError as exc:
-        return [str(exc)], warn
+
+def fittings(iso, tol, err, warn):
     for n, connections in iso.at.items():
         if iso.dimension_node(n):
             for g, _ in connections:
@@ -69,9 +62,14 @@ def check(d, tol=2.0):
             if left > right + tol or any(it["s"][0] < left - tol or it["s"][1] > right + tol
                                          for it in g["items"] if it["type"] in ("flange", "valve", "reducer", "box", "bellows")):
                 err.append(f"leg {g['a']}-{g['b']}: fitting overlaps another part")
+
+
+def lengths(iso, dn_line, tol, err, warn):
+    """Every leg on its own: does it close, do its dimensions add up, do its parts and welds fit."""
+    for g in iso.legs:
         w, G, L = f"leg {g['a']}-{g['b']}", g["g"], g["L"]
         taken = sum(iso.takeout(n, g) or 0 for n in (g["a"], g["b"]))
-        if taken > L + iso_draw.NO_PIPE and not G.get("approx"):
+        if taken > L + NO_PIPE and not G.get("approx"):
             err.append(f"{w}: its elbows or tees take {taken:.0f} mm, but the leg is {L:.0f}")
         if "go" in G:
             miss = np.linalg.norm(iso.pts[g["b"]] - iso.pts[g["a"]] - direction(G["go"]) * G["len"])
@@ -102,12 +100,15 @@ def check(d, tol=2.0):
         ws.update(iso_parts.valve_welds(g))
         ws = [x for i, x in enumerate(sorted(ws)) if i == 0 or x - sorted(ws)[i - 1] > tol]
         for x, y in zip(ws, ws[1:]):
-            dn = iso_parts.bore_at(g, (x + y) / 2, d.get("dn"))
+            dn = iso_parts.bore_at(g, (x + y) / 2, dn_line)
             if dn and y - x < max(50, dn):
                 warn.append(f"{w}: welds {y - x:.0f} mm apart, less than the bore (check against your code)")
         if any(x < -tol or x > L + tol for x in ws):
             err.append(f"{w}: a weld lies outside the leg")
-    # elevations and coordinates given in the source against the computed route
+
+
+def source_levels(d, iso, tol, err):
+    """Elevations and coordinates given in the source against the computed route. Returns what the source says per node."""
     ref, info = None, {**d.get("ends", {}), **{k: {**d.get("ends", {}).get(k, {}), **v} for k, v in d.get("nodes", {}).items()}}
     for n, e in info.items():
         if n not in iso.model_nodes:
@@ -127,6 +128,11 @@ def check(d, tol=2.0):
                     err.append(f"{'XYZ'[k]} between {n0} and {n}: {want:+.0f} in the source, {have:+.0f} along the pipe")
             else:
                 ref[k] = (n, v)
+    return info
+
+
+def collisions(d, iso, warn):
+    """Pipes that would run through each other."""
     def spans(g):
         stops = sorted({0., g["L"], *(s for a, b, _ in g["offsets"] for s in (a, b))})
         points = [iso.model_point(g, s) for s in stops]
@@ -139,6 +145,10 @@ def check(d, tol=2.0):
                 size = sum((x["g"].get("dn") or d.get("dn") or 25) / 2 for x in (g, h))
                 if gap < size:
                     warn.append(f"legs {g['a']}-{g['b']} and {h['a']}-{h['b']} run through each other: misread direction or length?")
+
+
+def quantities(d, iso, err, warn):
+    """Cut lengths, material positions and piece numbers."""
     for w in sorted({f"{g['a']}-{g['b']}" for g in iso.uncut if not g["g"].get("approx") and any(len(iso.at[n]) > 2 and iso.takeout(n, g) is None for n in (g["a"], g["b"]))}):
         warn.append(f"leg {w}: no cut lengths, the tee size is not known (give tee)")
     if "reference_pipe_mm" in d:
@@ -183,7 +193,10 @@ def check(d, tol=2.0):
             warn.append("no known cut lengths for the cut table")
         if len(set(numbers)) != len(numbers):
             err.append("duplicate piece numbers in cut table")
-    seen, todo = set(), [legs[0]["from"]]
+
+
+def connected(iso, warn):
+    seen, todo = set(), [iso.legs[0]["a"]]
     while todo:
         n = todo.pop()
         if n not in seen:
@@ -196,10 +209,30 @@ def check(d, tol=2.0):
             warn.append(f"free end {n} has no entry in ends (continuation, nozzle or open end?)")
         if len(v) > 3:
             warn.append(f"{len(v)} legs meet in {n}")
-    checks = sum(bool(g.get("read")) for g in legs) + sum(1 for e in info.values() if e.get("xyz") or e.get("elev") is not None)
+
+
+def check(d, tol=2.0):
+    err, warn = iso_schema.check(d)
+    if err:
+        return err, warn
+    warn += d.get("import_warnings", [])
+    reach(d, err)
+    if err:
+        return err, warn
+    try:
+        iso = Dimensions(d)
+    except ValueError as exc:
+        return [str(exc)], warn
+    fittings(iso, tol, err, warn)
+    lengths(iso, d.get("dn"), tol, err, warn)
+    info = source_levels(d, iso, tol, err)
+    collisions(d, iso, warn)
+    quantities(d, iso, err, warn)
+    connected(iso, warn)
+    checks = sum(bool(g.get("read")) for g in d["legs"]) + sum(1 for e in info.values() if e.get("xyz") or e.get("elev") is not None)
     if not checks and not d.get("points"):
         warn.append("nothing to verify the dimensions with: add read, elev or xyz from the source")
-    if len(legs) > 25 or math.fsum(len(g["items"]) for g in iso.legs) > 45:
+    if len(d["legs"]) > 25 or math.fsum(len(g["items"]) for g in iso.legs) > 45:
         warn.append("a lot for one sheet: consider iso_split.py")
     return err, warn
 
@@ -208,7 +241,7 @@ def main():
     ap = argparse.ArgumentParser(description="Check iso.json before drawing")
     ap.add_argument("src")
     a = ap.parse_args()
-    err, warn = check(load(a.src))
+    err, warn = check(iso_schema.load(a.src))
     for e in err:
         print("ERROR:  ", e)
     for w in warn:

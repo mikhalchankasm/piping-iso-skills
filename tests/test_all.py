@@ -12,7 +12,9 @@ sys.path[:0] = [SCRIPTS, os.path.dirname(os.path.abspath(__file__))]
 
 import from_pcf  # noqa: E402
 import iso_check  # noqa: E402
+import iso_dims  # noqa: E402
 import iso_draw  # noqa: E402
+import iso_paper  # noqa: E402
 import iso_lists  # noqa: E402
 import iso_parts  # noqa: E402
 import iso_split  # noqa: E402
@@ -44,11 +46,11 @@ def test_example_is_valid_and_clean(name, tmp_path):
 
 def test_clean_with_the_free_font(tmp_path, monkeypatch):
     """Without ISOCPEUR the wider DejaVu Sans is used; labels must still find their places."""
-    monkeypatch.setattr(iso_draw, "FONTS", ("no-such-font.ttf", "DejaVuSans.ttf"))
-    font = iso_draw.pick_font()
+    monkeypatch.setattr(iso_paper, "FONTS", ("no-such-font.ttf", "DejaVuSans.ttf"))
+    font = iso_paper.pick_font()
     assert font == "DejaVuSans.ttf"
-    monkeypatch.setattr(iso_draw, "FONT", font)
-    monkeypatch.setattr(iso_draw, "_font", {})
+    monkeypatch.setattr(iso_paper, "FONT", font)
+    monkeypatch.setattr(iso_paper, "_font", {})
     clean(ex(), tmp_path / "s")
 
 
@@ -142,7 +144,7 @@ def test_conflict_and_guesses_reach_the_sheet(tmp_path):
     t = [e.dxf.text for e in ezdxf.readfile(str(tmp_path / "s.dxf")).modelspace().query("TEXT")]
     assert any("1300 + 1400 = 2700" in s and "2600" in s for s in t)
     assert sum(str(w[3]).startswith("~") for w in r["weld_list"]) == 2
-    assert "~950" in iso_draw.Sheet.dim_text(iso_draw.Iso(d).legs[4], 0, 950)
+    assert "~950" in iso_draw.Iso.dim_text(iso_draw.Iso(d).legs[4], 0, 950)
 
 
 def test_rear_pipe_is_interrupted(tmp_path):
@@ -363,10 +365,10 @@ def test_bearing_assembly_has_one_axis_and_counts_all_components(tmp_path):
 ])
 def test_rounding_from_model_length(length, nearest, up):
     for mode, expected in [("nearest", nearest), ("up", up)]:
-        text, changed = iso_draw.dimension_label(length, {"step": 5, "mode": mode}, approx=True)
+        text, changed = iso_dims.dimension_label(length, {"step": 5, "mode": mode}, approx=True)
         assert text == "~" + expected
         assert changed == (round(length, 9) != float(expected))
-    assert iso_draw.dimension_label(688.5, {"step": 1}) == ("689", True)
+    assert iso_dims.dimension_label(688.5, {"step": 1}) == ("689", True)
 
 
 @pytest.mark.parametrize("bad", [False, {}, {"step": True}, {"step": 0}, {"step": -5}, {"step": 1.5},

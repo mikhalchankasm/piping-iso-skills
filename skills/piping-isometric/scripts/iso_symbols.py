@@ -2,7 +2,9 @@
 import os
 import sys
 
-from iso_draw import Iso, Sheet, V
+from iso_layout import Iso
+from iso_line import V
+from iso_sheet import Sheet
 
 VALVES = [("gate", "Gate", "Задвижка"), ("globe", "Globe", "Клапан запорный"), ("ball", "Ball", "Кран шаровой"),
           ("plug", "Plug", "Кран пробковый"), ("butterfly", "Butterfly", "Затвор дисковый"), ("check", "Check", "Клапан обратный"),

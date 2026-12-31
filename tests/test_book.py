@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/piping-isometric/scripts"))
 import iso_book
 import iso_draw
+import iso_line
+import iso_paper
 import iso_parts
 
 
@@ -131,11 +133,11 @@ def test_auto_breaks_and_overview():
 
 
 def test_crossing_locations_ignore_shared_tips_gaps_and_duplicates():
-    v = iso_draw.V
+    v = iso_line.V
     pipes = [(v(0, 0), v(4, 0)), (v(6, 0), v(10, 0))]
     lines = [(v(x, -2), v(x, 2)) for x in (2, 2, 5, 6, 8)]
     lines += [(v(3, 0), v(3, 2)), (v(1, 0), v(4, 0))]
-    assert iso_draw.crossing_points(lines, pipes) == [(2, 0), (8, 0)]
+    assert iso_paper.crossing_points(lines, pipes) == [(2, 0), (8, 0)]
     assert iso_book.balance([30, 60], 3) < iso_book.balance([45, 45], 3)
 
 
@@ -150,7 +152,7 @@ def test_auto_prefers_clean_sheet_to_balance(tmp_path, monkeypatch):
         if sheet.iso.d["weld_names"] == ["W1", "W2"]:
             a, b = sheet.pipe_lines[0]
             mid = (a + b) / 2
-            sheet.leaders.append((mid - iso_draw.V(0, 3), mid + iso_draw.V(0, 3)))
+            sheet.leaders.append((mid - iso_line.V(0, 3), mid + iso_line.V(0, 3)))
 
     monkeypatch.setattr(iso_draw.Sheet, "compose", crossing_at_w2)
     report = iso_book.release(d, tmp_path / "auto", [], count=2)

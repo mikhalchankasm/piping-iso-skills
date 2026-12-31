@@ -21,7 +21,8 @@ import matplotlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/piping-isometric/scripts"))
-import iso_draw
+import iso_canvas
+import iso_paper
 import iso_run
 
 STORE = Path(__file__).parent / "golden"
@@ -43,13 +44,13 @@ def blank(sheet, out):
 def issue(name, out):
     """Run the example as a user would, with a fixed font and without pictures."""
     argv = ["iso_run.py", str(EXAMPLES[name]), "-o", str(out)]
-    iso_draw._font.clear()
+    iso_paper._font.clear()
     try:
-        with mock.patch.object(iso_draw, "FONT", FONT), mock.patch.object(iso_draw.Sheet, "render", blank), \
+        with mock.patch.object(iso_paper, "FONT", FONT), mock.patch.object(iso_canvas.Canvas, "render", blank), \
                 mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
             iso_run.main()
     finally:
-        iso_draw._font.clear()
+        iso_paper._font.clear()
 
 
 def dimension_rows(msp):

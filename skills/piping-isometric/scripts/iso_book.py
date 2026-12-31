@@ -8,10 +8,14 @@ from pathlib import Path
 import numpy as np
 
 import iso_check
-import iso_draw
 import iso_lists
 import iso_parts
 import iso_validate
+from iso_dims import Dimensions
+from iso_layout import Iso
+from iso_line import Line, model_offset
+from iso_paper import crossing_points
+from iso_sheet import Sheet
 
 EPS = 1e-6
 PAPER = {"A3": [420, 297], "A2": [594, 420], "A1": [841, 594], "A0": [1189, 841]}
@@ -74,7 +78,7 @@ def slice_leg(g, a, b, lo, hi, forward):
     if g["bores"]:
         leg["dn"] = iso_parts.bore_at(g, lo)
     if g["offsets"]:
-        leg["origin_offset"] = iso_draw.model_offset(g, lo).tolist()
+        leg["origin_offset"] = model_offset(g, lo).tolist()
     if "read" in leg:
         # Keep source intervals only when the weld is itself a measured stop.
         stops = np.cumsum([0, *leg.pop("read")])
@@ -129,7 +133,7 @@ def components(fragments, breaks):
 
 def partition(data, welds):
     """Return independent sheet inputs and paired transitions. Order follows the full route."""
-    iso = iso_draw.Iso(data)
+    iso = Line(data)
     named = inventory(iso)
     labels = {key(g["i"], s): name for name, (g, s) in named.items()}
     if not isinstance(welds, list):
@@ -152,7 +156,7 @@ def partition(data, welds):
         tag = f"S{len(breaks) + 1}"
         while tag in points:
             tag = "_" + tag
-        points[tag] = (coordinates(iso, g, t) - iso_draw.model_offset(g, t)).tolist()
+        points[tag] = (coordinates(iso, g, t) - model_offset(g, t)).tolist()
         breaks[tag] = name
         cuts[g["i"]].append((t, tag))
     fragments, rank = [], {}
@@ -194,7 +198,7 @@ def partition(data, welds):
                          (f"Лист {number} из {len(groups)}" if ru else f"Sheet {number} of {len(groups)}"))
         for n in breaks.keys() & used:
             links[n].append(number)
-        sub = iso_draw.Iso(page)
+        sub = Line(page)
         if page.get("materials"):
             positions = {part.pos for part in iso_parts.collect(sub)}
             positions.update(str(g.get("pipe_pos", data.get("pipe_pos"))) for g in page["legs"])
@@ -223,7 +227,7 @@ def partition(data, welds):
 
 def verify(iso, pages):
     """Conservation checks in model coordinates, independent of sheet scale."""
-    subs = [iso_draw.Iso(p) for p in pages]
+    subs = [Line(p) for p in pages]
     def snapshot(lines):
         welds, pieces, supports, parts = {}, {}, Counter(), Counter()
         for line in lines:
@@ -303,7 +307,7 @@ def shortlist(data, count, fixed=()):
     if type(count) is not int or count < 2 or len(fixed) >= count:
         raise ValueError("sheet count must be at least two and exceed the fixed break count")
     chosen = tuple(map(str, fixed))
-    iso = iso_draw.Iso(data)
+    iso = Dimensions(data)
     available = list(inventory(iso))
     protected = support_breaks(iso)
     if chosen:
@@ -366,7 +370,7 @@ def board(data, pages, base):
     with TemporaryDirectory(dir=base.parent) as tmp:
         for index, view in enumerate([full, *details]):
             stem = Path(tmp) / str(index)
-            view["weld_names"] = list(inventory(iso_draw.Iso(view)))
+            view["weld_names"] = list(inventory(Line(view)))
             check = layout(view, stem)
             if check["pairs"] or check["struck"] or check["touching"]:
                 raise ValueError(f"A0 panel {index} has label conflicts")
@@ -395,7 +399,7 @@ def prepare(page):
     for side in dict.fromkeys([page.get("side", 52), 38, 46, 32, 60]):
         candidate = dict(page, side=side)
         try:
-            sheet = iso_draw.Sheet(iso_draw.Iso(candidate), tuple(page["sheet"]))
+            sheet = Sheet(Iso(candidate), tuple(page["sheet"]))
             sheet.compose()
         except SystemExit as exc:
             reason = str(exc)
@@ -404,8 +408,8 @@ def prepare(page):
         _, pairs, struck = iso_check.check(sheet.doc)
         report = dict(pairs=pairs, struck=struck, crossings=int(sheet.iso.crossed), touching=sheet.check(),
                       crowded=sum(int(lb["cost"] > 250) for lb in sheet.labels), side=side,
-                      leaders_mm=iso_draw.crossing_points(sheet.leaders, sheet.pipe_lines),
-                      extensions_mm=iso_draw.crossing_points(sheet.extensions, sheet.pipe_lines),
+                      leaders_mm=crossing_points(sheet.leaders, sheet.pipe_lines),
+                      extensions_mm=crossing_points(sheet.extensions, sheet.pipe_lines),
                       proximity=float(sheet.iso.tangle(sheet.pos)))
         metrics = quality([report])
         trials.append(dict(side=side, **metrics))
@@ -438,7 +442,7 @@ def plan(data, choices, paper):
     if not isinstance(paper, str) or paper not in PAPER:
         raise ValueError("unknown paper size")
     best, trials = None, []
-    protected = support_breaks(iso_draw.Iso(data))
+    protected = support_breaks(Dimensions(data))
     for names in choices:
         pages, links = partition(data, names)
         trial = dict(welds=[link["weld"] for link in links], loads=loads(pages), selected=False)
@@ -522,7 +526,7 @@ def release(data, out, welds, paper="A3", count=None, a0=False):
     writer.write(str(base) + ".pdf")
     writer.close()
     # Full-line CSV coordinates refer to the original legs. Add ownership for lookup.
-    line = iso_draw.Iso(data)
+    line = Line(data)
     owners = {field: {str(k): i for i, r in enumerate(reports, 1) for k in r[field]} for field in ("welds", "cuts")}
     support_sheets = {tag: i for i, r in enumerate(reports, 1) for tag in r["supports"]}
     for path in iso_lists.write(data, str(base), support_sheets=support_sheets):

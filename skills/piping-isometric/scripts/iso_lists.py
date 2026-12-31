@@ -6,7 +6,7 @@ from collections import Counter
 
 import iso_parts
 import iso_schema
-from iso_draw import Iso
+from iso_line import Line
 
 HEAD = {"en": {"welds": ["Weld", "Leg from", "Leg to", "Distance from leg start, mm"], "cuts": ["Piece", "Cut length, mm", "Leg from", "Leg to", "DN"],
                "parts": ["Pos", "Type", "Description", "Qty"], "elbow": "at the elbow"},
@@ -52,7 +52,7 @@ def support_table(iso, sheets=None):
 
 def write(data, out, weld_list=None, *, support_sheets=None):
     """weld_list comes from iso_draw.draw(), so that the numbers are those on the sheet."""
-    head, iso = HEAD[data.get("lang", "en")], Iso(data)
+    head, iso = HEAD[data.get("lang", "en")], Line(data)
     if weld_list is None:
         weld_list = iso.weld_list()
     rows = {"welds": [(t, a, b, head["elbow"] if s is None else s) for t, a, b, s in weld_list]}

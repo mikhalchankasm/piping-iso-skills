@@ -9,6 +9,19 @@ Quick start: `pip install -r skills/piping-isometric/requirements.txt`, then `py
 
 Put the user's files and results into `work/` (ignored by git) or into the user's own folder. Never commit client drawings, models or line lists.
 
+Layers of `skills/piping-isometric/scripts`, each may use only those above it:
+
+| File | Knows about |
+|---|---|
+| `iso_schema.py`, `iso_words.py`, `iso_parts.py` | fields of `iso.json`; what is printed on a sheet, in both languages; one count of components |
+| `iso_line.py` (`Line`) | the pipe in model millimetres: route, fittings, cuts, welds, supports |
+| `iso_dims.py` (`Dimensions`) | which dimensions are shown and how they are rounded |
+| `iso_paper.py`, `iso_canvas.py` (`Canvas`) | letter widths, shapes, cost of an overlap; an empty sheet, its frame and files |
+| `iso_layout.py` (`Iso`) | the line on paper: axes, scale, stretched legs |
+| `iso_sheet.py` (`Sheet`) with `sheet_symbols.py`, `sheet_dims.py`, `sheet_labels.py`, `sheet_tables.py` | the drawing |
+
+The check, the lists and PCF take `Line` or `Dimensions` and never load the drawing library. `tests/test_layers.py` holds this.
+
 Changing the code: run `python -m pytest -q`, then look at the PNG files of the examples; a passing test does not show an ugly sheet.
 
 `tests/golden/` holds what the example sheets show: dimension rows from the pipe outwards, texts, weld dots, symbols, CSV lists. `python tests/golden.py` prints what has changed. If the change is wanted, look at the PNG files first, then accept it with `--update` and commit the new files with the code.

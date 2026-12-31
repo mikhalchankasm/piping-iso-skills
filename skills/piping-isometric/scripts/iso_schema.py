@@ -66,7 +66,7 @@ LEG = {
     "flow": ("1 or -1", lambda v: type(v) is int and v in (1, -1)), "dn": MAYBE, "insulated": FLAG, "traced": FLAG,
     "items": many(OBJ), "welds": many(NUM), "pieces": many(OBJ), "uncut": FLAG, "text": STR, "bare": many(STR),
     "pipe_pos": NAME, "dim": FLAG, "takeouts": OBJ, "origin_offset": XYZ,
-    "support_span": many(either(STR, NUM), 2)}          # the names are checked with the geometry, iso_draw.py
+    "support_span": many(either(STR, NUM), 2)}          # the names are checked with the geometry, iso_line.py
 ITEM = {
     "type": one(*ITEMS), "at": NUM, "len": LENGTH, "kind": either(STR, NULL),
     "ends": either(one(*ENDS), many(one(*ENDS), 2)), "drive": one("actuator", "relief"), "operator": either(GO, NULL),
@@ -204,10 +204,14 @@ def check_project(d):
     return err, warn
 
 
+def load(src):
+    with open(src, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
 def read(src):
     """Load one line for a script that does not run the full check. Refuses a file it would misread."""
-    with open(src, encoding="utf-8-sig") as f:
-        d = json.load(f)
+    d = load(src)
     err, _ = check(d)
     if err:
         raise SystemExit("\n".join(["ERROR:   " + e for e in err]))

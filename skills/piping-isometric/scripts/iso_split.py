@@ -8,11 +8,11 @@ import json
 import os
 
 import iso_schema
-from iso_draw import Iso
+from iso_line import Line
 
 
 def split(d, node):
-    iso = Iso(d)
+    iso = Line(d)
     if node not in iso.at or len(iso.at[node]) != 2:
         raise SystemExit(f"{node}: split at an elbow or between two legs, not at a tee or a free end")
     first = d.get("start") or d["legs"][0]["from"]

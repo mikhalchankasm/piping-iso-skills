@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/piping-isometric/scripts"))
 import iso_book
 import iso_draw
+import iso_layout
+import iso_paper
+import sheet_dims
 
 BOXES = "Номера в рамках"
 
@@ -40,9 +43,9 @@ def test_elbow_weld_at_the_end_of_a_leg_without_pipe():
     sheet = compose(elbow(150))
     assert np.allclose(sheet.weld_dots[0, "b"], sheet.pos["A"])
     assert leg_pipe(sheet) == 0
-    assert np.isclose(np.linalg.norm(sheet.weld_dots[1, "a"] - sheet.pos["B"]), iso_draw.ELBOW)
+    assert np.isclose(np.linalg.norm(sheet.weld_dots[1, "a"] - sheet.pos["B"]), iso_layout.ELBOW)
     long = compose(elbow(900))
-    assert np.isclose(np.linalg.norm(long.weld_dots[0, "b"] - long.pos["B"]), iso_draw.ELBOW)
+    assert np.isclose(np.linalg.norm(long.weld_dots[0, "b"] - long.pos["B"]), iso_layout.ELBOW)
     assert leg_pipe(long) > 0
 
 
@@ -95,7 +98,7 @@ def test_overall_dimension_is_outside_the_support_row(name, mode):
         for p, q, w in supports:
             across = [abs(u[0] * (x - a)[1] - u[1] * (x - a)[0]) for x in (p, q)]
             if max(across) < 1e-6 and v.dot(w) > 0.999 * np.linalg.norm(v) * np.linalg.norm(w):
-                assert np.linalg.norm(v) >= np.linalg.norm(w) + iso_draw.DIM_STEP * iso_draw.C30 - 1e-6
+                assert np.linalg.norm(v) >= np.linalg.norm(w) + sheet_dims.DIM_STEP * iso_paper.C30 - 1e-6
     assert not sheet.check()
 
 
