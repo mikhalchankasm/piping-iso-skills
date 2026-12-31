@@ -19,6 +19,9 @@ TYPE = {"PIPE": "pipe", "PIPE-FIXED": "pipe", "ELBOW": "elbow", "BEND": "elbow",
         "COUPLING": "box", "UNION": "box", "FILTER": "box", "MISC-COMPONENT": "box", "ORIFICE": "orifice"}
 SKIP = {"BOLT", "WELD", "MATERIALS", "MESSAGE", "MESSAGE-ROUND", "MESSAGE-SQUARE", "ISOGEN-FILES", "PIPELINE-REFERENCE",
         "END-POSITION-OPEN", "END-POSITION-CLOSED", "END-CONNECTION-PIPELINE", "END-CONNECTION-EQUIPMENT", "FLOW-ARROW"}
+LENGTH = {"MM": 1.0, "MM-HUNDREDTHS": 0.01, "INCH": 25.4, "INCHES": 25.4}             # UNITS-CO-ORDS -> mm
+BORE = {"MM": None, "INCH": 1.0, "INCHES": 1.0, "INCH-SIXTEENTH": 1 / 16}             # UNITS-BORE -> inches, None: already DN
+DN = {0.125: 6, 0.25: 8, 0.375: 10, 0.5: 15, 0.75: 20, 1: 25, 1.25: 32, 1.5: 40, 2: 50, 2.5: 65, 3: 80, 3.5: 90}
 
 
 def blocks(path):
@@ -32,7 +35,7 @@ def blocks(path):
     for ln in text.splitlines():
         if not ln.strip():
             continue
-        k, _, v = ln.strip().partition(" ")
+        k, v = (ln.split(None, 1) + [""])[:2]
         if ln[0].isspace() and out:
             out[-1][2].append((k.upper(), v.strip()))
         else:
@@ -40,27 +43,70 @@ def blocks(path):
     return out
 
 
-def convert(path, lang="en"):
-    bl, unit = blocks(path), {}
-    for k, v, _ in bl:
-        if k.startswith("UNITS-"):
-            unit[k[6:]] = v.upper()
-    ks = 25.4 if unit.get("CO-ORDS", "MM").startswith("INCH") else 1.0
-    kb = 25.4 if unit.get("BORE", "MM").startswith("INCH") else 1.0
-    desc, code = {}, None
-    for k, v, sub in bl:                                              # material list: indented or not, both exist
+def units(bl):
+    """(coordinate factor to mm, bore factor to inches or None, warnings). An unknown unit would give a wrong scale: refuse."""
+    unit, warn = {}, []
+    for k, v, sub in bl:
         for k2, v2 in [(k, v), *sub]:
-            if k2 == "ITEM-CODE":
+            if k2.startswith("UNITS-"):
+                unit[k2] = v2.upper()
+    out = []
+    for key, known in (("UNITS-CO-ORDS", LENGTH), ("UNITS-BORE", BORE)):
+        if key not in unit:
+            warn.append(f"{key} missing, millimetres assumed: check the sizes")
+        value = unit.get(key, "MM")
+        if value not in known:
+            raise ValueError(f"{key} {value or '(empty)'}: unknown unit, expected one of {', '.join(known)}")
+        out.append(known[value])
+    return *out, warn
+
+
+def nominal(inches):
+    """DN of a nominal size in inches, None when there is no such size."""
+    size = round(inches, 4)
+    return DN.get(size) or (int(size * 25) if size >= 4 and size.is_integer() else None)
+
+
+def material_list(bl):
+    """{ITEM-CODE: description}, {MATERIAL-IDENTIFIER: (code, description)}. Both spellings exist, indented or not."""
+    desc, listed = {}, {}
+    code = ident = None
+    listing = False
+    for k, v, sub in bl:
+        if k in TYPE or k in SKIP:                                    # a new record: nothing carries over
+            listing, code, ident = k == "MATERIALS", None, None
+        for k2, v2 in [(k, v), *sub]:
+            if k2 == "MATERIAL-IDENTIFIER" and listing:
+                ident, code = v2, None
+                listed[ident] = ("", "")
+            elif k2 == "ITEM-CODE":
                 code = v2
-            elif k2 == "DESCRIPTION" and code:
-                desc[code] = v2
+                if ident is not None:
+                    listed[ident] = (v2, listed[ident][1])
+            elif k2 == "DESCRIPTION":
+                if ident is not None:
+                    listed[ident] = (listed[ident][0], v2)
+                if code:
+                    desc[code] = v2
+    return desc, listed
+
+
+def convert(path, lang="en"):
+    bl = blocks(path)
+    ks, kb, issues = units(bl)
+    desc, listed = material_list(bl)
     parts, ends, unknown, title = [], [], [], ""
-    issues = []
+    odd, unlisted, guessed = set(), set(), 0
 
     def pt(v):
         f = v.split()
-        bore = float(f[3]) * kb if len(f) > 3 and f[3].replace(".", "", 1).isdigit() else None
-        return [float(x) * ks for x in f[:3]], int(bore) if bore and bore.is_integer() else bore
+        bore = float(f[3]) if len(f) > 3 and f[3].replace(".", "", 1).isdigit() else None
+        if bore and kb:
+            inches = bore * kb
+            bore = float(nominal(inches) or round(inches * 25.4, 1))
+            if not nominal(inches):
+                odd.add(f"{inches:g}")
+        return [round(float(x) * ks, 6) for x in f[:3]], int(bore) if bore and bore.is_integer() else bore
 
     pos = {}
     for k, v, sub in bl:
@@ -85,9 +131,19 @@ def convert(path, lang="en"):
         e = [pt(x) for x in a.get("END-POINT", [])]
         c = pt((a.get("CENTRE-POINT") or a.get("CO-ORDS") or ["0 0 0"])[0])[0]
         p = {"type": t, "name": skey or k, "dn": e[0][1] if e else None}
+        for attr in a.get("COMPONENT-ATTRIBUTE7", []):
+            if attr.startswith("ISO-APPROXIMATE="):                   # written by to_pcf.py
+                p["approx"] = attr.split("=", 1)[1].lower()
         it, tag = (a.get("ITEM-CODE") or [None])[0], (a.get("TAG") or a.get("NAME") or [None])[0]
+        about, ident = desc.get(it, ""), (a.get("MATERIAL-IDENTIFIER") or [None])[0]
+        if ident in listed:
+            it, about = listed[ident][0] or it or ident, listed[ident][1] or about
+        elif ident:
+            it = it or ident
+            if not about:
+                unlisted.add(ident)
         if it and t not in ("pipe", "gasket"):
-            p["pos"] = pos.setdefault(it, len(pos) + 1)
+            p["pos"] = pos.setdefault((it, about), len(pos) + 1)
         if t in ("elbow", "tee"):
             if len(e) < 2:
                 continue
@@ -98,7 +154,9 @@ def convert(path, lang="en"):
                     continue
                 p["b"], p["branch_dn"] = b
             reaches = [math.dist(c, p[key]) for key in ("p", "q", "b") if key in p]
-            if min(reaches) > 0 and max(reaches) - min(reaches) < .001:
+            if p.get("approx") == "size":
+                guessed += 1
+            elif min(reaches) > 0 and max(reaches) - min(reaches) < .001:
                 p["size"] = round(reaches[0], 4)
             elif min(reaches) > 0:
                 p["asymmetric"] = True
@@ -129,7 +187,7 @@ def convert(path, lang="en"):
             if t == "gasket":
                 p["type"] = "gasket"
             if t in ("valve", "box", "cap", "orifice"):
-                p["text"] = [x for x in (tag, desc.get(it)) if x] or ([k.title()] if t == "box" else [])
+                p["text"] = [x for x in (tag, about) if x] or ([k.title()] if t == "box" else [])
                 p["ends"] = ENDS.get(skey[2:4], "bw" if t == "cap" else "flanged")
             if t == "valve":
                 p["kind"] = "3way" if k == "VALVE-3WAY" else KIND.get(skey[:2], "gate")
@@ -164,10 +222,16 @@ def convert(path, lang="en"):
     doc, warn = route.build(parts, 1.0, lang, ends_info=ends)
     if unknown:
         warn.append("drawn as a box or left out: " + ", ".join(sorted(set(unknown))))
+    if odd:
+        issues.append("no standard DN for bore, inches: " + ", ".join(sorted(odd, key=float)) + ". Written in mm, check it")
+    if guessed:
+        issues.append(f"{guessed} elbows or tees of assumed size: no cut lengths next to them, give elbow and tee")
+    if unlisted:
+        issues.append("MATERIAL-IDENTIFIER without a description in MATERIALS: " + ", ".join(sorted(unlisted)))
     if issues:
         doc["import_warnings"] = issues
         warn.extend(issues)
-    mats = [{"pos": n, "code": c, "text": desc.get(c, "")} for c, n in pos.items()]
+    mats = [{"pos": n, "code": c, "text": text} for (c, text), n in pos.items()]
     return {"title": title, "source": "PCF: " + os.path.basename(path), **doc, "materials": mats}, warn
 
 
@@ -199,7 +263,10 @@ def main():
     ap.add_argument("-o", "--out")
     ap.add_argument("--lang", default="en", choices=("en", "ru"))
     a = ap.parse_args()
-    doc, warn = convert(a.src, a.lang)
+    try:
+        doc, warn = convert(a.src, a.lang)
+    except ValueError as exc:
+        ap.error(str(exc))
     out = a.out or os.path.splitext(a.src)[0] + ".json"
     json.dump(doc, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"{out}: {len(doc['legs'])} legs")

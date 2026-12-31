@@ -10,12 +10,10 @@ import sys
 
 import numpy as np
 
+import iso_draw
 import iso_parts
-
-from iso_draw import GO, SYM_LEN, WORDS, Iso, direction, load
-
-KINDS = {"valve": {"gate", "globe", "ball", "plug", "butterfly", "check", "needle", "3way"},
-         "support": {"guide", "anchor", "rest", "clamp", "bearing"}}
+import iso_schema
+from iso_draw import Iso, direction, load
 
 
 def distance(a, b, c, d):
@@ -30,98 +28,25 @@ def distance(a, b, c, d):
 
 
 def check(d, tol=2.0):
-    err, warn = [], list(d.get("import_warnings", []))
-    legs = d.get("legs")
-    if not legs:
-        return ["no legs"], []
-    if d.get("lang", "en") not in WORDS:
-        err.append(f"lang must be one of {list(WORDS)}")
-    if "book" in d:
-        book = d["book"]
-        if not isinstance(book, dict):
-            return ["book must be an object"], []
-        if set(book) - {"paper", "welds", "count", "a0"}:
-            err.append("unknown book setting")
-        if book.get("paper", "A3") not in ("A3", "A2", "A1", "A0"):
-            err.append("book.paper must be A3, A2, A1 or A0")
-        if "count" in book and (type(book["count"]) is not int or book["count"] < 2):
-            err.append("book.count must be at least two")
-        if not isinstance(book.get("welds", []), list):
-            err.append("book.welds must be a list")
-        if not isinstance(book.get("a0", False), bool):
-            err.append("book.a0 must be true or false")
-    dims = d.get("dimensions", {})
-    if not isinstance(dims, dict):
-        return ["dimensions must be an object"], []
-    for key, value in dims.items():
-        if key in ("elbows", "tees"):
-            if not isinstance(value, bool):
-                err.append(f"dimensions.{key} must be true or false")
-        elif key == "text":
-            if value not in ("inline", "above"):
-                err.append("dimensions.text must be inline or above")
-        elif key in ("valves", "flanges"):
-            choices = ("standard", "center") if key == "valves" else ("standard", "face")
-            if value not in choices:
-                err.append(f"dimensions.{key} must be {' or '.join(choices)}")
-        elif key == "supports":
-            if value not in ("chain", "baseline", "none"):
-                err.append("dimensions.supports must be chain, baseline or none")
-        elif key == "rounding":
-            if not isinstance(value, dict):
-                err.append("dimensions.rounding must be an object")
-                continue
-            if type(value.get("step")) is not int or value["step"] <= 0:
-                err.append("dimensions.rounding.step must be a positive integer in mm")
-            if value.get("mode", "nearest") not in ("nearest", "up", "balanced"):
-                err.append("dimensions.rounding.mode must be nearest, up or balanced")
-            if not isinstance(value.get("highlight", True), bool):
-                err.append("dimensions.rounding.highlight must be true or false")
-            for unknown in value.keys() - {"step", "mode", "highlight"}:
-                err.append(f"unknown dimensions.rounding option {unknown}")
-        elif key == "detail":
-            if value not in ("standard", "all", "overall", "composite"):
-                err.append("dimensions.detail must be standard, all, composite or overall")
-        else:
-            err.append(f"unknown dimensions option {key}")
-    for flag in ("specification", "dot_grid", "support_tags"):
-        if flag in d and not isinstance(d[flag], bool):
-            err.append(f"{flag} must be true or false")
-    if d.get("piece_label", "length") not in ("length", "plain", "number"):
-        err.append("piece_label must be length, plain or number")
-    known = set(d.get("points", {}))
-    if not known:
-        known.add(legs[0].get("from"))
+    err, warn = iso_schema.check(d)
+    if err:
+        return err, warn
+    warn += d.get("import_warnings", [])
+    legs = d["legs"]
+    known = set(d.get("points", {})) or {legs[0]["from"]}
     for i, g in enumerate(legs):
-        w = f"leg {i + 1} ({g.get('from')}-{g.get('to')})"
-        if not g.get("from") or not g.get("to"):
-            err.append(f"{w}: needs from and to")
-        elif g["from"] == g["to"]:
+        w = f"leg {i + 1} ({g['from']}-{g['to']})"
+        if g["from"] == g["to"]:
             err.append(f"{w}: starts and ends in the same node")
-        if "go" in g and (not g["go"] or set(g["go"].upper()) - set(GO)):
-            err.append(f"{w}: go is made of the letters E W N S U D")
-        if "go" in g and not (isinstance(g.get("len"), (int, float)) and g["len"] > 0):
-            err.append(f"{w}: go needs len, mm")
-        if g.get("from") not in known:
-            err.append(f"{w}: node {g.get('from')} is not reached by an earlier leg")
-        if "go" not in g and g.get("to") not in known:
+        if g["from"] not in known:
+            err.append(f"{w}: node {g['from']} is not reached by an earlier leg")
+        if "go" not in g and g["to"] not in known:
             err.append(f"{w}: give go and len, or both nodes in points")
-        known.add(g.get("to"))
-        for it in g.get("items", []):
-            if it.get("type") not in SYM_LEN:
-                err.append(f"{w}: unknown item type {it.get('type')}; known: {', '.join(SYM_LEN)}")
-            elif it.get("kind") and it["type"] in KINDS and it["kind"] not in KINDS[it["type"]]:
-                err.append(f"{w}: unknown {it['type']} kind {it['kind']}; known: {', '.join(sorted(KINDS[it['type']]))}")
-            if not isinstance(it.get("at"), (int, float)):
-                err.append(f"{w}: item {it.get('type')} needs at, mm from {g.get('from')} to its middle")
-            if it.get("type") == "valve":
-                ends = iso_parts.valve_ends(it)
-                if len(ends) != 2 or any(e not in ("flanged", "bw", "sw", "threaded") for e in ends):
-                    err.append(f"{w}: unsupported valve ends {it['ends']}")
-            if it.get("type") == "flange" and it.get("face", "b") not in ("a", "b"):
-                err.append(f"{w}: flange face must be a or b")
-            if it.get("type") in ("valve", "reducer", "flange", "bellows", "box") and not it.get("len"):
-                warn.append(f"{w}: {it['type']} has no len")
+        for n in set(g.get("bare", [])) - {g["from"], g["to"]}:
+            err.append(f"{w}: bare names {n}, which is not a node of this leg")
+        known.add(g["to"])
+    if d.get("start") and not any(d["start"] in (g["from"], g["to"]) for g in legs):
+        err.append(f"start: no leg has the node {d['start']}")
     if err:
         return err, warn
 
@@ -145,6 +70,9 @@ def check(d, tol=2.0):
                                          for it in g["items"] if it["type"] in ("flange", "valve", "reducer", "box", "bellows")):
                 err.append(f"leg {g['a']}-{g['b']}: fitting overlaps another part")
         w, G, L = f"leg {g['a']}-{g['b']}", g["g"], g["L"]
+        taken = sum(iso.takeout(n, g) or 0 for n in (g["a"], g["b"]))
+        if taken > L + iso_draw.NO_PIPE and not G.get("approx"):
+            err.append(f"{w}: its elbows or tees take {taken:.0f} mm, but the leg is {L:.0f}")
         if "go" in G:
             miss = np.linalg.norm(iso.pts[g["b"]] - iso.pts[g["a"]] - direction(G["go"]) * G["len"])
             if miss > tol:
@@ -215,12 +143,9 @@ def check(d, tol=2.0):
         warn.append(f"leg {w}: no cut lengths, the tee size is not known (give tee)")
     if "reference_pipe_mm" in d:
         target = d["reference_pipe_mm"]
-        if type(target) not in (int, float) or not math.isfinite(target) or target < 0:
-            err.append("reference_pipe_mm must be a nonnegative length")
-        else:
-            actual = sum(row[1] for row in iso_parts.cuts(iso))
-            if abs(actual - target) > 1e-6:
-                warn.append(f"cut list {actual:g} mm vs reference {target:g} mm (delta {actual - target:+g} mm)")
+        actual = sum(row[1] for row in iso_parts.cuts(iso))
+        if abs(actual - target) > 1e-6:
+            warn.append(f"cut list {actual:g} mm vs reference {target:g} mm (delta {actual - target:+g} mm)")
     used = {str(q) for x in [*(it for g in iso.legs for it in g["items"]), *d.get("nodes", {}).values()] for k in ("pos", "joint")
             for q in (x.get(k) if isinstance(x.get(k), list) else [x.get(k)])}
     material_ids = set()

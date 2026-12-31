@@ -156,7 +156,7 @@ def collect(iso):
                 lengths[key] += piece.get("cut") or round(piece["b"] - piece["a"])
             elif spec:
                 lengths[key] += 0
-            if g["i"] in uncut or "pieces" not in leg or leg.get("approx"):
+            if g["i"] in uncut or "pieces" not in leg or leg.get("approx") or leg.get("uncut"):
                 partial.add(key)
     for key, mm in lengths.items():
         qty = f"{mm / 1000:g} {'м' if ru else 'm'}"

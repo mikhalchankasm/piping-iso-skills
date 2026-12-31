@@ -16,6 +16,7 @@ from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 
 import ezdxf
 import iso_parts
+import iso_schema
 import numpy as np
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.fonts import fonts
@@ -45,6 +46,7 @@ def direction(go):
 LW_PIPE, LW_SYM, LW_BOX, LW_THIN = 70, 35, 25, 18
 H_DIM, H_TXT, H_SMALL = 3.0, 2.5, 2.0       # text heights, mm
 ARROW, GAP = 2.6, 1.0                       # dimension arrow length; gap round a value in its line
+NO_PIPE = 3.0                               # two parts closer than this, mm, are welded directly to each other
 ELBOW = 5.0                                 # paper length of an elbow leg (corner to weld dot)
 FLANGE_W, FLANGE_H = 1.3, 3.6               # flange plate: thickness, half height
 DIM_FIRST, DIM_STEP = 11.0, 7.0             # offset of the first chain, distance to the overall one
@@ -242,6 +244,7 @@ class Iso:
             for piece in g["g"].get("pieces", []):
                 if piece.get("dn") and piece["dn"] != iso_parts.piece_bore(self, g, piece):
                     raise ValueError(f"leg {g['a']}-{g['b']}: cut {piece['no']} DN{piece['dn']} disagrees with route bore")
+            self.join_elbows(g)
             self.stations(g)
             self.model_offsets(g)
         self.uncut = []                                      # legs whose pipe lengths cannot be worked out
@@ -250,6 +253,17 @@ class Iso:
         for g in self.legs:
             if "support_span" in g["g"]:
                 g["support_span"] = self.support_span(g)
+
+    def join_elbows(self, g):
+        """Name every joint of an elbow once: two elbows in a row share a weld, a listed weld may repeat one."""
+        bare = list(g["g"].get("bare", []))
+        ends = {e: self.takeout(g[e], g) for e in ("a", "b") if self.corner(g[e]) and g[e] not in bare}
+        if len(ends) == 2 and all(ends.values()) and abs(g["L"] - sum(ends.values())) < NO_PIPE:
+            bare.append(g["b"])                              # the first elbow keeps the dot, as in route.py
+        joints = [size if e == "a" else g["L"] - size for e, size in ends.items() if size]
+        welds = [s for s in g["g"].get("welds", []) if all(abs(s - j) >= 2 for j in joints)]
+        if len(bare) > len(g["g"].get("bare", [])) or len(welds) < len(g["g"].get("welds", [])):
+            g["g"] = {**g["g"], "bare": bare, "welds": welds}
 
     def model_offsets(self, g):
         def vector(v):
@@ -375,7 +389,7 @@ class Iso:
             parts = [(end(g["a"], 0), 0.0, a, {})] + [(it["type"], *it["s"], it) for it in parts] + [
                 (end(g["b"], g["L"]), g["L"] - b, g["L"], {})]
             for (t, _, x, it), (t2, y, _, it2) in zip(parts, parts[1:]):
-                if y - x < 3:
+                if y - x < NO_PIPE:
                     continue
                 joints = [w for w in G["welds"] if x + 2 < w < y - 2]
                 for kind, s in ((t, x), (t2, y)):            # valves draw their own welds, elbows too
@@ -1836,7 +1850,7 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     out = os.path.join(a.out, os.path.splitext(os.path.basename(a.src))[0])
-    r = draw(load(a.src), out)
+    r = draw(iso_schema.read(a.src), out)
     print(f"{out}.dxf/.pdf/.png: {r['legs']} legs, {r['labels']} labels, {r['welds']} welds, crossing pipes: {r['crossing']}, "
           f"texts touching something: {len(r['touching'])}, crowded labels: {r['crowded']}")
 

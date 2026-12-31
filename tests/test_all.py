@@ -61,7 +61,7 @@ def test_clean_with_the_free_font(tmp_path, monkeypatch):
     (lambda d: d["legs"][1].update(read=[1200, 229, 1700], read_total=3400), "neither"),
     (lambda d: d["legs"][0]["items"][2].update(kind="tap"), "unknown valve kind"),
     (lambda d: d["legs"].append({"from": "F", "to": "A", "go": "S", "len": 5000}), "does not close"),
-    (lambda d: d["legs"][3].update(go="X"), "go is made of"),
+    (lambda d: d["legs"][3].update(go="X"), "go must be made of"),
 ])
 def test_mistakes_are_found(change, words):
     d = ex()

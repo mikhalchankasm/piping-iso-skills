@@ -3,11 +3,14 @@
 A part is a dict: type, p and q (its two ends), and by type
   elbow: c, the corner;  tee: c and b, the branch end;  olet: c on the run and b;
   support, mark: only c;  reducer: bore_p, bore_q.
-Optional: text (label rows), pos, kind, ends, face ("p"/"q", joint face of a flange), dn, name.
+Optional: text (label rows), pos, kind, ends, face ("p"/"q", joint face of a flange), dn, name;
+  approx: "length" (the whole leg is a guess) or "place" (this part, or the pipe next to such a part).
 """
 import math
 
 import numpy as np
+
+import iso_schema
 
 INLINE = ("valve", "reducer", "flange", "orifice", "bellows", "box", "cap")
 
@@ -176,6 +179,8 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         for n, adj, part in ((path[0], path[1], ids[0][2]), (path[-1], path[-2], ids[-1][2])):
             if part.get("asymmetric") and np.linalg.norm(verts[n] - part["c"]) <= tol:
                 g.setdefault("takeouts", {})[name(n)] = round(float(np.linalg.norm(verts[n] - verts[adj])), 4)
+        if any(part.get("approx") == "length" for _, _, part, _ in ids):
+            g["approx"] = True
         dn = []
         for a, b, part, kind in ids:
             size = part.get("dn")
@@ -194,7 +199,10 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             b = max(y for _, y in same)
             done.append(p)
             fwd = s[0] == na
-            if p["type"] == "pipe":
+            if p["type"] == "pipe" and p.get("approx"):               # no cut length that nobody measured
+                if not g.get("approx"):
+                    g["uncut"] = True
+            elif p["type"] == "pipe":
                 no += 1
                 g["pieces"].append({"no": no, "a": round(a, 1), "b": round(b, 1), "cut": round(b - a)})
                 if "source_id" in p:
@@ -204,6 +212,8 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             elif p["type"] in INLINE:
                 it = {"type": p["type"], "at": round((a + b) / 2, 1), "len": round(b - a, 1)}
                 it.update({k: p[k] for k in ("kind", "ends", "text", "pos", "neck", "drive", "ecc", "source_id") if p.get(k) is not None})
+                if p.get("approx") and p["approx"] != "length":
+                    it["approx"] = True
                 if p["type"] == "valve" and isinstance(p.get("ends"), list):
                     it["ends"] = p["ends"] if fwd else p["ends"][::-1]
                     if p.get("skey"):
@@ -257,6 +267,8 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         it = {"type": p["type"], "at": round(at_, 3 if p["type"] == "support" else 1),
               **{k: p[k] for k in ("kind", "text", "pos", "basis", "source_id", "pipe_id", "member_ids", "support_id", "od")
                  if p.get(k) is not None}}
+        if p.get("approx") and p["approx"] != "length":
+            it["approx"] = True
         if p.get("overlay"):
             it.update(overlay=True, neck=False, len=round(float(p["len"]), 3),
                       face="a" if (p["outer"] - p["c"]).dot(u) < 0 else "b")
@@ -279,7 +291,7 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             xyz = [f"{a} {v:.0f}" for a, v in zip("ENU" if lang == "en" else "XYZ", verts[n])]
             e = next((e for e in ends_info if np.linalg.norm(np.array(e["c"], float) - verts[n]) <= max(tol, 5)), None)
             ends[name(n)] = {"type": e["type"] if e else "open", "text": (e["text"] if e else []) + xyz}
-    doc = {"lang": lang, "start": name(next(iter(pos))),
+    doc = {"version": iso_schema.VERSION, "lang": lang, "start": name(next(iter(pos))),
            "points": {name(n): [round(float(v), 3) for v in pos[n]] for n in pos if n in names}, "legs": out, "ends": ends, "nodes": info}
     return doc, sorted(set(warn))
 

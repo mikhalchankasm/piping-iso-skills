@@ -66,6 +66,6 @@ Check `alternatives` and `support_breaks` in the book report. For a revision wit
 | `iso_draw.py line.json -o out` | only the drawing |
 | `iso_check.py sheet.dxf` | overlaps in any DXF: lettering over lettering, lines through lettering |
 | `iso_lists.py line.json -o out` | weld, cut, component and support lists as CSV. Match support IDs, sheet numbers and XYZ to the drawing. |
-| `to_pcf.py line.json --dn 100` | PCF for stress analysis or another isometric package |
+| `to_pcf.py line.json --dn 100` | PCF for stress analysis or another isometric package. PCF has no "approximate": guessed lengths and fitting sizes are listed as warnings and marked with `COMPONENT-ATTRIBUTE7`. Pass the warnings on to the user |
 
 Setup, once: `pip install -r <skill>/requirements.txt`.

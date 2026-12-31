@@ -14,6 +14,8 @@ All lengths in millimetres. Start with the shortest file that works and add deta
 }
 ```
 
+The check knows every field and its type. A misspelt name is an error with a suggestion, any other unknown name is reported as not used. `"version": 1` is the version of this format. It is optional; the importers write it.
+
 ## Legs
 A leg is a straight pipe run between two nodes: elbow corners, tee centres, free ends. Name nodes as you like.
 
@@ -30,6 +32,7 @@ A leg is a straight pipe run between two nodes: elbow corners, tee centres, free
 | `items`, `welds`, `pieces` | below, `pieces` rarely needed; every position is counted from `from` |
 | `text` | lettering along the pipe, such as a line number |
 | `bare` | nodes of this leg whose elbow has no weld here |
+| `uncut` | `true`: `pieces` do not list all the pipe of this leg, the pipe total is partial |
 
 Models use coordinates instead of `go`: `"points": {"N1": [x, y, z], ...}`, X = east, Y = north, Z = up. A slope under 3 % is not drawn.
 
@@ -63,6 +66,7 @@ Give the size of the fittings once and the rest follows:
 Then every pipe piece gets its number and cut length, and the welds at flanges, reducers, tees and caps appear by themselves. Left out, because the length is not known: legs and parts with `approx`, and legs at a tee without `tee`. Cut lengths do not include weld gaps, gaskets or allowances.
 
 - `"welds": [3000]`: only what is left: field joints in a straight pipe (they divide the piece) and welds between two fittings. Distances from `from`. Without `elbow` list every weld except those at elbows and `bw` valves.
+- Two elbows welded directly to each other share one weld. This needs their size: without `elbow` or `nodes.X.size` both ends are counted, so give the size or name one of the nodes in `bare`.
 - `"pieces": [{"no": 1, "a": 152, "b": 848, "cut": 696}]`: only if the source gives them. `cut` is checked against the place.
 
 Usual sizes, centre to end, mm. **Take the pipe class of the project first**; when you use this table, say so in `unsure`.

@@ -47,7 +47,9 @@ def test_mixed_joint_asymmetric_takeouts_and_world_offsets(tmp_path):
 
 def test_reverse_valve_and_invalid_offsets(tmp_path):
     file = tmp_path / "reverse.pcf"
-    file.write_text("""PIPE
+    file.write_text("""UNITS-BORE MM
+UNITS-CO-ORDS MM
+PIPE
     END-POINT 0 0 0 50
     END-POINT 900 0 0 50
 VALVE

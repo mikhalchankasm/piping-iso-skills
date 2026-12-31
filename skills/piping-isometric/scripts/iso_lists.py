@@ -5,7 +5,8 @@ import os
 from collections import Counter
 
 import iso_parts
-from iso_draw import Iso, load
+import iso_schema
+from iso_draw import Iso
 
 HEAD = {"en": {"welds": ["Weld", "Leg from", "Leg to", "Distance from leg start, mm"], "cuts": ["Piece", "Cut length, mm", "Leg from", "Leg to", "DN"],
                "parts": ["Pos", "Type", "Description", "Qty"], "elbow": "at the elbow"},
@@ -79,7 +80,7 @@ def main():
     ap.add_argument("-o", "--out", default="out")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    print(*write(load(a.src), os.path.join(a.out, os.path.splitext(os.path.basename(a.src))[0])), sep="\n")
+    print(*write(iso_schema.read(a.src), os.path.join(a.out, os.path.splitext(os.path.basename(a.src))[0])), sep="\n")
 
 
 if __name__ == "__main__":

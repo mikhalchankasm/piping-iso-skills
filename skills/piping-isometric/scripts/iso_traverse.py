@@ -13,6 +13,7 @@ import iso_check
 import iso_draw
 import iso_lists
 import iso_parts
+import iso_schema
 import iso_validate
 from iso_draw import V, tw
 
@@ -91,8 +92,9 @@ def contact(frame, line, iso, g, it):
 def prepare(data):
     """Validate references and common world coordinates before issuing any files."""
     lang = data.get("lang", "en")
-    if lang not in ("ru", "en"):
-        raise ValueError("lang must be ru or en")
+    errors, unused = iso_schema.check_project(data)
+    if errors:
+        raise ValueError("; ".join(errors))
     frames = {tag: beam(f) for tag, f in indexed(data.get("traverses"), "traverses").items()}
     lines = indexed(copy.deepcopy(data.get("lines")), "lines")
     used = set()
@@ -103,7 +105,7 @@ def prepare(data):
                     or len(ids) != len(set(ids)) or used.intersection(ids)):
             raise ValueError(f"{tag}: member_ids must be distinct and match steel quantities")
         used.update(ids)
-    warnings = []
+    warnings = unused
     for name, line in lines.items():
         line.setdefault("lang", lang)
         if name not in line.get("title", ""):

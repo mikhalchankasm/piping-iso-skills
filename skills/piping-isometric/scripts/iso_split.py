@@ -7,7 +7,8 @@ import copy
 import json
 import os
 
-from iso_draw import Iso, load
+import iso_schema
+from iso_draw import Iso
 
 
 def split(d, node):
@@ -52,7 +53,7 @@ def main():
     a = ap.parse_args()
     folder, base = a.out or os.path.dirname(a.src) or ".", os.path.splitext(os.path.basename(a.src))[0]
     os.makedirs(folder, exist_ok=True)
-    for i, q in enumerate(split(load(a.src), a.at), 1):
+    for i, q in enumerate(split(iso_schema.read(a.src), a.at), 1):
         f = os.path.join(folder, f"{base}_{i}.json")
         json.dump(q, open(f, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         print(f)
