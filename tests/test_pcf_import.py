@@ -41,8 +41,8 @@ def facts(f):
             "materials": d["materials"]}, warn
 
 
-GOOD = {"cuts": [(508, 100), (1778, 100)], "valve": (635.0, 254.0, 1, ["Gate valve, invented"]),
-        "materials": [{"pos": 1, "code": "BB20", "text": "Gate valve, invented"}]}
+GOOD = {"cuts": [(508, 100), (1778, 100)], "valve": (635.0, 254.0, 2, ["Gate valve, invented"]),
+        "materials": [{"pos": 1, "code": "AA10", "text": "Pipe, invented"}, {"pos": 2, "code": "BB20", "text": "Gate valve, invented"}]}
 
 
 def test_material_identifier_and_item_code_give_the_same_line(tmp_path):
@@ -56,12 +56,12 @@ def test_material_identifier_and_item_code_give_the_same_line(tmp_path):
 def test_material_without_code_does_not_inherit_the_previous_one(tmp_path):
     f = pcf(tmp_path, materials=LISTED.replace("    ITEM-CODE BB20\n", ""))
     got, warn = facts(f)
-    assert got["materials"] == [{"pos": 1, "code": "V-1", "text": "Gate valve, invented"}] and not warn
+    assert got["materials"][1:] == [{"pos": 2, "code": "V-1", "text": "Gate valve, invented"}] and not warn
 
 
 def test_undescribed_material_is_reported(tmp_path):
     got, warn = facts(pcf(tmp_path, valve="V-9"))
-    assert got["materials"] == [{"pos": 1, "code": "V-9", "text": ""}]
+    assert got["materials"][1:] == [{"pos": 2, "code": "V-9", "text": ""}]
     assert any("V-9" in w for w in warn)
 
 

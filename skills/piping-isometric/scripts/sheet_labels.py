@@ -26,9 +26,9 @@ class Labels:
                 p = it.get("p", self.P(g, it["at"]))
                 if it["type"] == "flange":
                     p = self.P(g, it["s"][1 if it.get("face", "b") == "b" else 0])
-                rows = []
-                if it.get("joint"):
-                    rows.append([(str(t), i == 0) for i, t in enumerate(it["joint"])])
+                rows, listed = [], [i for i, t in enumerate(it.get("joint") or []) if t is not None]
+                if listed:
+                    rows.append([(str(t), i == 0) for i, t in enumerate(it["joint"]) if t is not None])
                 elif it.get("pos") is not None:
                     positions = it["pos"] if isinstance(it["pos"], list) else [it["pos"]]
                     # One leader per assembly. Repeated components still count in the BOM.
@@ -39,7 +39,7 @@ class Labels:
                     rows.append([(it["support_id"], False)])
                 rows += [[(s, False)] for s in it.get("text", [])]
                 if rows:
-                    layers = [iso_parts.layer(iso_parts.item_kind(it, i)) for i in range(len(rows[0]))]
+                    layers = [iso_parts.layer(iso_parts.item_kind(it, i)) for i in listed or range(len(rows[0]))]
                     self.label(p, rows, pr=8 if len(rows) > 1 else 5, tip=1.2, layers=layers)
                 if it.get("tip") is not None and it.get("branch"):
                     self.label(it["tip"], it["branch"], pr=9, tip=2.0)
@@ -61,9 +61,7 @@ class Labels:
         by_dn, out, seen = iso_parts.pipe_positions(self.iso) if self.spec else {}, {}, set()
         for g in self.iso.legs if self.spec else []:
             for pc in g["g"].get("pieces", []):
-                q = g["g"].get("pipe_pos", self.iso.d.get("pipe_pos"))
-                if q is None:
-                    q = by_dn.get(iso_parts.piece_bore(self.iso, g, pc))
+                q = iso_parts.pipe_pos(self.iso, g, pc, by_dn)
                 if q is not None and str(q) not in seen:
                     seen.add(str(q))
                     out[id(pc)] = str(q)

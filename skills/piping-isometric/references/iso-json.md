@@ -54,7 +54,7 @@ Two legs meeting at an angle make an elbow with its two welds; three legs make a
 
 Common: `text` (list of label rows), `pos` (number in a box, or a list of them), `dim` (true or false: is the part dimensioned), `approx` (true: place or length of the part is assumed; its dimensions get `~`, no cut lengths next to it).
 
-A flanged valve on welded pipe is three items: flange (`face: b`), valve, flange (`face: a`). `at` of a flange is half its length away from the valve face. `"joint": [3, 7, 8]` on a flange gives the positions of the flange, its gasket and its bolt set, one of each per joint; with two flanges bolted together put it on one of them and `pos` on the other.
+A flanged valve on welded pipe is three items: flange (`face: b`), valve, flange (`face: a`). `at` of a flange is half its length away from the valve face. `"joint": [3, 7, 8]` on a flange gives the positions of the flange, its gasket and its bolt set, one of each per joint; with two flanges bolted together put it on one of them and `pos` on the other. `null` for the gasket or the bolts means the source does not list them. For a joint without a flange, such as a valve bolted to a nozzle, put `"joint": [null, 7, 8]` on a `mark`. `"gasket": 3` on the flange is the gasket thickness in mm, included in its `len`; it matters for PCF.
 
 The stem of a valve points up, or sideways on a vertical pipe, unless `operator` says otherwise; `null` means no stem.
 
@@ -96,7 +96,7 @@ Usual sizes, centre to end, mm. **Take the pipe class of the project first**; wh
 | `start` | node the weld and piece numbers start from |
 | `weld_prefix`, `weld_from`, `weld_names`, `weld_numbers` | numbering; `weld_names` lists them all, `weld_numbers: false` hides them |
 | `legend` | `false` removes the legend line |
-| `materials` | `[{"pos": 1, "text": "Pipe DN100"}]`, texts for the parts list. The row that starts with *Pipe* or *Труба* gets the total length |
+| `materials` | `[{"pos": 1, "text": "Pipe DN100"}]`, texts for the parts list. The row that starts with *Pipe* or *Труба* gets the total length. `code` is the item code. For a bolt set `"bolts": {"count": 8, "dia": 16, "len": 90}` gives one joint in mm; the parts list adds it to the text unless the text says it |
 
 ## Drawing options
 
@@ -116,7 +116,7 @@ These settings live at the top level. Defaults include chained support dimension
 | Setting | Choices |
 |---|---|
 | `specification` | `true` adds the grouped bill of materials on the right and a final Group column in the parts CSV. Default `false`. |
-| `pipe_pos` | Pipe material position for the line. A leg can override it, including for a different material of the same DN. Use distinct positions for different sizes. |
+| `pipe_pos` | Pipe material position for the line. A leg can override it, including for a different material of the same DN, and so can `pos` on one of its `pieces`. Use distinct positions for different sizes. |
 | `dot_grid` | `true` for a light 5 mm isometric dot grid on layer `ISO_GRID`. Default `false`. |
 | `piece_label` | `length` (default) prints `<3> L=6805`, `plain` prints `<3> 6805`, `number` prints `<3>` and adds a separate cut table on the sheet. All three keep the cuts CSV when cuts are known. |
 | `dimensions.text` | `inline` (default) leaves a gap for the value. `above` keeps a continuous line with the value above it. |

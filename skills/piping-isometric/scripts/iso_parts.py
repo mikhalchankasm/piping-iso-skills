@@ -2,6 +2,7 @@
 import re
 import math
 from collections import Counter
+from fractions import Fraction
 from typing import NamedTuple
 
 RU = {"support clamp": "хомут", "support bearing": "опора", "pipe": "труба", "elbow": "отвод", "tee": "тройник", "valve": "арматура", "flange": "фланец", "gasket": "прокладка", "bolt set": "комплект крепежа",
@@ -30,8 +31,8 @@ def layer(kind):
 
 
 def item_kind(it, index=0):
-    if it["type"] == "flange":
-        return ("flange", "gasket", "bolt set", "flange")[min(index, 3)]
+    if it["type"] == "flange" or it["type"] == "mark" and it.get("joint"):     # a mark holds a joint without a flange
+        return (it["type"], "gasket", "bolt set", it["type"])[min(index, 3)]
     return it["type"]
 
 
@@ -89,6 +90,29 @@ def cuts(iso):
     return sorted(rows) if all(isinstance(r[0], int) for r in rows) else rows
 
 
+def pipe_pos(iso, g, piece=None, by_bore=None):
+    """Material position of a pipe piece, or of all the pipe of a leg. by_bore: what pipe_positions() has found."""
+    for owner, key in ((piece or {}, "pos"), (g["g"], "pipe_pos"), (iso.d, "pipe_pos")):
+        if owner.get(key) is not None:
+            return owner[key]
+    return (by_bore or {}).get(piece_bore(iso, g, piece) if piece else g["g"].get("dn") or iso.d.get("dn", ""))
+
+
+def material_text(m, ru=False):
+    """Description of a material. Size and number of bolts are added unless the text has them already."""
+    text, bolts = m.get("text") or m.get("code", ""), m.get("bolts") or {}
+    dia, length, count = (bolts.get(k) for k in ("dia", "len", "count"))
+    extra = []
+    if dia:
+        size = f"M{dia:g}" if float(dia).is_integer() else f'{Fraction(dia / 25.4).limit_denominator(16)}"'
+        said = rf"(?<![\d.]){dia:g}\s*[x×хX]\s*{length:g}(?![\d.])" if length else rf"[MМ]\s*{dia:g}(?![\d.])"
+        if not re.search(said, text, re.I):
+            extra.append(size + (f"×{length:g}" if length else ""))
+    if count and not re.search(rf"(?<!\d){count}\s*(pcs|шт)", text, re.I):
+        extra.append(f"{count} {'шт.' if ru else 'pcs'}")
+    return ", ".join([text] * bool(text) + extra)
+
+
 def pipe_positions(iso):
     """Unambiguous material positions shared by pipe callouts and quantities."""
     known = {}
@@ -116,11 +140,11 @@ def collect(iso):
     d = iso.d
     ru = d.get("lang") == "ru"
     spec = d.get("specification")
-    materials = {str(m["pos"]): m.get("text") or m.get("code", "") for m in d.get("materials", [])}
+    materials = {str(m["pos"]): material_text(m, ru) for m in d.get("materials", [])}
     counts = Counter()
     for g in iso.legs:
         for it in g["items"]:
-            if it["type"] in ("mark", "weld"):
+            if it["type"] == "weld" or it["type"] == "mark" and not it.get("joint"):
                 continue
             pos = it.get("joint") or it.get("pos")
             # A shared bearing is a location. Only its local hardware belongs to this line.
@@ -128,6 +152,8 @@ def collect(iso):
                 continue
             for i, q in enumerate(pos if isinstance(pos, list) else [pos]):
                 kind = item_kind(it, i)
+                if kind == "mark" or q is None and kind in ("gasket", "bolt set"):      # null: the source does not list it
+                    continue
                 name = " ".join(x for x in (kind, it.get("kind")) if x)
                 desc = materials.get(str(q)) or (" ".join(it.get("text") or []) if not i else "")
                 counts[str(q) if q is not None else "", name, desc] += 1
@@ -150,7 +176,8 @@ def collect(iso):
         pieces = leg.get("pieces", [])
         for piece in pieces or [None]:
             dn = piece_bore(iso, g, piece) if piece else leg.get("dn") or d.get("dn", "")
-            q = leg.get("pipe_pos", d.get("pipe_pos", positions.get(dn, "")))
+            q = pipe_pos(iso, g, piece, positions)
+            q = "" if q is None else q
             key = (str(q), "pipe", materials.get(str(q)) or (f"DN{dn}" if dn else ""))
             if piece:
                 lengths[key] += piece.get("cut") or round(piece["b"] - piece["a"])

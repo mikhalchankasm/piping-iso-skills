@@ -159,21 +159,20 @@ def quantities(d, iso, err, warn):
     used = {str(q) for x in [*(it for g in iso.legs for it in g["items"]), *d.get("nodes", {}).values()] for k in ("pos", "joint")
             for q in (x.get(k) if isinstance(x.get(k), list) else [x.get(k)])}
     material_ids = set()
-    pipe_sizes, pipe_ids = {}, set()
+    pipe_sizes, pipe_ids, wrong = {}, set(), {}
     for g in iso.legs:
-        leg = g["g"]
-        q = leg.get("pipe_pos", d.get("pipe_pos"))
-        if q is None:
-            continue
-        q = str(q)
-        pipe_ids.add(q)
-        sizes = {iso_parts.piece_bore(iso, g, p) for p in leg.get("pieces", [])}
-        if q in used:
-            err.append(f"pipe_pos {q} also used by another component")
-        for dn in sizes or [leg.get("dn") or d.get("dn")]:
+        for p in g["g"].get("pieces") or [None]:
+            q = iso_parts.pipe_pos(iso, g, p)
+            if q is None:
+                continue
+            q = str(q)
+            pipe_ids.add(q)
+            if q in used:
+                wrong[f"pipe_pos {q} also used by another component"] = True
+            dn = iso_parts.piece_bore(iso, g, p) if p else g["g"].get("dn") or d.get("dn")
             if dn and pipe_sizes.setdefault(q, dn) != dn:
-                err.append(f"pipe_pos {q} refers to different diameters")
-                break
+                wrong[f"pipe_pos {q} refers to different diameters"] = True
+    err += wrong
     used.update(pipe_ids)
     for m in d.get("materials", []):
         if str(m["pos"]) in material_ids:

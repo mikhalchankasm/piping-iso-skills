@@ -7,6 +7,7 @@ import json
 import os
 import math
 
+import iso_parts
 import route
 
 KIND = {"VT": "gate", "VG": "globe", "VB": "ball", "VC": "check", "VY": "butterfly", "VN": "needle", "VP": "plug", "VK": "plug",
@@ -17,9 +18,10 @@ TYPE = {"PIPE": "pipe", "PIPE-FIXED": "pipe", "ELBOW": "elbow", "BEND": "elbow",
         "REDUCER-ECCENTRIC": "reducer", "FLANGE": "flange", "FLANGE-BLIND": "flange", "FLANGE-REDUCING-CONCENTRIC": "flange",
         "VALVE": "valve", "VALVE-3WAY": "valve", "INSTRUMENT": "box", "CAP": "cap", "SUPPORT": "support", "GASKET": "gasket",
         "COUPLING": "box", "UNION": "box", "FILTER": "box", "MISC-COMPONENT": "box", "ORIFICE": "orifice"}
-SKIP = {"BOLT", "WELD", "MATERIALS", "MESSAGE", "MESSAGE-ROUND", "MESSAGE-SQUARE", "ISOGEN-FILES", "PIPELINE-REFERENCE",
+SKIP = {"BOLT", "ADDITIONAL-ITEM", "WELD", "MATERIALS", "MESSAGE", "MESSAGE-ROUND", "MESSAGE-SQUARE", "ISOGEN-FILES", "PIPELINE-REFERENCE",
         "END-POSITION-OPEN", "END-POSITION-CLOSED", "END-CONNECTION-PIPELINE", "END-CONNECTION-EQUIPMENT", "FLOW-ARROW"}
 LENGTH = {"MM": 1.0, "MM-HUNDREDTHS": 0.01, "INCH": 25.4, "INCHES": 25.4}             # UNITS-CO-ORDS -> mm
+BOLT = {"MM": 1.0, "INCH": 25.4, "INCHES": 25.4}                                      # UNITS-BOLT-DIA, UNITS-BOLT-LENGTH -> mm
 BORE = {"MM": None, "INCH": 1.0, "INCHES": 1.0, "INCH-SIXTEENTH": 1 / 16}             # UNITS-BORE -> inches, None: already DN
 DN = {0.125: 6, 0.25: 8, 0.375: 10, 0.5: 15, 0.75: 20, 1: 25, 1.25: 32, 1.5: 40, 2: 50, 2.5: 65, 3: 80, 3.5: 90}
 
@@ -61,6 +63,22 @@ def units(bl):
     return *out, warn
 
 
+def bolt_units(bl):
+    """Factors to mm for the diameter and the length of bolts, and warnings. Only files with bolts need them."""
+    unit = {k2: v2.upper() for k, v, sub in bl for k2, v2 in [(k, v), *sub] if k2.startswith("UNITS-BOLT-")}
+    out, warn = {}, []
+    given = {k2 for _, _, sub in bl for k2, _ in sub}
+    for field in ("BOLT-DIA", "BOLT-LENGTH"):
+        key = "UNITS-" + field
+        if field in given and key not in unit:
+            warn.append(f"{key} missing, millimetres assumed: check the bolts")
+        value = unit.get(key, "MM")
+        if value not in BOLT and field in given:
+            raise ValueError(f"{key} {value or '(empty)'}: unknown unit, expected one of {', '.join(BOLT)}")
+        out[field] = BOLT.get(value, 1.0)
+    return out, warn
+
+
 def nominal(inches):
     """DN of a nominal size in inches, None when there is no such size."""
     size = round(inches, 4)
@@ -91,9 +109,57 @@ def material_list(bl):
     return desc, listed
 
 
+class Materials:
+    """Position numbers. A numeric MATERIAL-IDENTIFIER keeps its number, everything else gets the next free one."""
+
+    def __init__(self, listed):
+        self.rows, self.kept = {}, {int(i) for i in listed if self.small(i)}
+
+    @staticmethod
+    def small(ident):
+        return ident.isascii() and ident.isdigit() and 0 < int(ident) < 1000
+
+    def position(self, key, code, text, ident=None, **more):
+        """key: what makes two parts the same material."""
+        if key not in self.rows:
+            taken = {row["pos"] for row in self.rows.values()}
+            n = int(ident) if ident and self.small(ident) else None
+            if n is None or n in taken:
+                n = next(i for i in range(1, len(taken | self.kept) + 2) if i not in taken | self.kept)
+            row = {"pos": n, "text": text, **more}
+            if code and code != str(n):
+                row = {"pos": n, "code": code, "text": text, **more}
+            self.rows[key] = row
+        return self.rows[key]["pos"]
+
+    def list(self):
+        """Pipes of one code and several sizes are told apart by their DN."""
+        codes = [key[1:3] for key in self.rows if key[0] == "pipe"]
+        for key, row in self.rows.items():
+            if key[0] == "pipe" and key[-1] and codes.count(key[1:3]) > 1 and f"DN{key[-1]:g}" not in row["text"]:
+                row["text"] = f"{row['text']} DN{key[-1]:g}".strip()
+        return sorted(self.rows.values(), key=lambda row: row["pos"])
+
+
+def bolt_data(a, factor):
+    """{count, dia, len} of one BOLT record, or of the bolt fields of a gasket. What cannot be read is left out."""
+    out = {}
+    for name, field in (("count", "BOLT-QUANTITY"), ("dia", "BOLT-DIA"), ("len", "BOLT-LENGTH")):
+        try:
+            v = float((a.get(field) or ["0"])[0]) * factor.get(field, 1)
+        except ValueError:
+            continue
+        if math.isfinite(v) and v > 0:
+            out[name] = round(v) if name == "count" else round(v, 3)
+    return {k: v for k, v in out.items() if v}
+
+
 def convert(path, lang="en"):
     bl = blocks(path)
     ks, kb, issues = units(bl)
+    kbolt, more = bolt_units(bl)
+    issues += more
+    ru = lang == "ru"
     desc, listed = material_list(bl)
     parts, ends, unknown, title = [], [], [], ""
     odd, unlisted, guessed = set(), set(), 0
@@ -108,7 +174,20 @@ def convert(path, lang="en"):
                 odd.add(f"{inches:g}")
         return [round(float(x) * ks, 6) for x in f[:3]], int(bore) if bore and bore.is_integer() else bore
 
-    pos = {}
+    mats, bolts, owner, extras = Materials(listed), [], {}, []
+
+    def material(a):
+        """(code, description, identifier) of a component."""
+        it, ident = (a.get("ITEM-CODE") or [None])[0], (a.get("MATERIAL-IDENTIFIER") or [None])[0]
+        about = desc.get(it) or (a.get("ITEM-DESCRIPTION") or [""])[0]
+        if ident in listed:
+            it, about = listed[ident][0] or it or ident, listed[ident][1] or about
+        elif ident:
+            it = it or ident
+            if not about:
+                unlisted.add(ident)
+        return it, about, ident
+
     for k, v, sub in bl:
         a = {}
         for k2, v2 in sub:
@@ -121,6 +200,10 @@ def convert(path, lang="en"):
             open_ = k.startswith("END-POSITION")
             ends.append({"c": pt(a["CO-ORDS"][0])[0], "type": "open" if open_ else "cont",
                          "text": [] if open_ else [f"{what} {ref}".strip()]})
+        elif k in ("BOLT", "ADDITIONAL-ITEM"):
+            (bolts if k == "BOLT" else extras).append(
+                {"c": pt(a["CO-ORDS"][0])[0] if "CO-ORDS" in a else None, "master": (a.get("MASTER-COMPONENT-IDENTIFIER") or [None])[0],
+                 "material": material(a), "bolts": bolt_data(a, kbolt), "count": (a.get("QUANTITY") or ["1"])[0]})
         if k not in TYPE:
             if ("END-POINT" in a or "CENTRE-POINT" in a) and k not in SKIP:
                 unknown.append(k)
@@ -134,16 +217,16 @@ def convert(path, lang="en"):
         for attr in a.get("COMPONENT-ATTRIBUTE7", []):
             if attr.startswith("ISO-APPROXIMATE="):                   # written by to_pcf.py
                 p["approx"] = attr.split("=", 1)[1].lower()
-        it, tag = (a.get("ITEM-CODE") or [None])[0], (a.get("TAG") or a.get("NAME") or [None])[0]
-        about, ident = desc.get(it, ""), (a.get("MATERIAL-IDENTIFIER") or [None])[0]
-        if ident in listed:
-            it, about = listed[ident][0] or it or ident, listed[ident][1] or about
-        elif ident:
-            it = it or ident
-            if not about:
-                unlisted.add(ident)
-        if it and t not in ("pipe", "gasket"):
-            p["pos"] = pos.setdefault((it, about), len(pos) + 1)
+        tag = (a.get("TAG") or a.get("NAME") or [None])[0]
+        it, about, ident = material(a)
+        if t == "gasket":
+            name = ("Прокладка" if ru else "Gasket") + (f" DN{p['dn']:g}" if p["dn"] else "")
+            p["pos"] = mats.position(("gasket", it, about or name), it, about or name, ident)
+        elif it or t == "pipe" and about:
+            key = ("pipe", it, about, p["dn"]) if t == "pipe" else ("part", it, about)
+            p["pos"] = mats.position(key, it, about, ident)
+        if a.get("COMPONENT-IDENTIFIER"):
+            owner[a["COMPONENT-IDENTIFIER"][0]] = p
         if t in ("elbow", "tee"):
             if len(e) < 2:
                 continue
@@ -172,20 +255,29 @@ def convert(path, lang="en"):
             for attr in a.get("COMPONENT-ATTRIBUTE10", []):
                 if attr.startswith("ISO-SUPPORT-KIND="):
                     p["kind"] = attr.split("=", 1)[1]
+            for attr in a.get("COMPONENT-ATTRIBUTE11", []):
+                if attr.startswith("ISO-TRAVERSE-ID="):
+                    p["traverse_id"] = attr.split("=", 1)[1]
+            for attr in a.get("COMPONENT-ATTRIBUTE12", []):
+                if attr.startswith("ISO-OUTSIDE-DIAMETER="):
+                    p["od"] = float(attr.split("=", 1)[1])
         else:
             if len(e) < 2:
                 if t != "cap" and len(e) == 1 and "CENTRE-POINT" in a:
                     e.append((c, None))
-                elif t == "cap" and e:
-                    continue
                 else:
                     unknown.append(k)
                     continue
-            p.update(p=e[0][0], q=e[1][0])
+            if t == "cap" and math.dist(e[0][0], e[1][0]) < .5:       # its length is not known
+                p["c"] = e[0][0]
+            else:
+                p.update(p=e[0][0], q=e[1][0])
             if t == "pipe" and e[0][1]:
                 p["pipe_dn"] = e[0][1]
-            if t == "gasket":
-                p["type"] = "gasket"
+            if t == "gasket" and any(field in a for field in ("BOLT-DIA", "BOLT-QUANTITY", "BOLT-ITEM-CODE")):
+                code = (a.get("BOLT-ITEM-CODE") or [None])[0]
+                bolts.append({"c": p["q"], "master": None, "bolts": bolt_data(a, kbolt),
+                              "material": (code, desc.get(code) or (a.get("BOLT-ITEM-DESCRIPTION") or [""])[0], None)})
             if t in ("valve", "box", "cap", "orifice"):
                 p["text"] = [x for x in (tag, about) if x] or ([k.title()] if t == "box" else [])
                 p["ends"] = ENDS.get(skey[2:4], "bw" if t == "cap" else "flanged")
@@ -218,7 +310,14 @@ def convert(path, lang="en"):
                 if len(faces) == 1:
                     p["face"] = faces[0]
         parts.append(p)
-    parts, gaskets = join_gaskets(parts)
+    for x in extras:
+        p, (it, about, ident) = owner.get(x["master"]), x["material"]
+        if p and p["type"] == "support" and (it or about) and x["count"].isdigit():
+            p["pos"] = (p["pos"] if isinstance(p.get("pos"), list) else [p.get("pos")]) + [mats.position(("part", it, about), it, about, ident)] * int(x["count"])
+        else:
+            issues.append(f"additional item left out: {about or it or 'no description'}")
+    parts, more = join(parts, bolts, owner, mats, ru)
+    issues += more
     doc, warn = route.build(parts, 1.0, lang, ends_info=ends)
     if unknown:
         warn.append("drawn as a box or left out: " + ", ".join(sorted(set(unknown))))
@@ -231,26 +330,74 @@ def convert(path, lang="en"):
     if issues:
         doc["import_warnings"] = issues
         warn.extend(issues)
-    mats = [{"pos": n, "code": c, "text": text} for (c, text), n in pos.items()]
-    return {"title": title, "source": "PCF: " + os.path.basename(path), **doc, "materials": mats}, warn
+    return {"title": title, "source": "PCF: " + os.path.basename(path), **doc, "materials": mats.list()}, warn
 
 
-def join_gaskets(parts):
-    """A gasket is 2-5 mm long: it has no symbol of its own, its joint partner grows by its thickness."""
-    out, n = [p for p in parts if p["type"] != "gasket"], 0
-    for g in parts:
-        if g["type"] != "gasket":
-            continue
-        n += 1
-        for p in out:
-            for k in ("p", "q"):
-                if p["type"] in ("valve", "flange", "box", "orifice") and math_close(p.get(k), g["q"]):
-                    p[k] = g["p"]
-                    break
-            else:
-                continue
-            break
-    return out, n
+def join(parts, bolts, owner, mats, ru):
+    """Gaskets and bolts have no symbol of their own: they go to the flange of their joint, which grows by the gasket.
+
+    A joint without a flange, such as a valve on a nozzle, is kept by a mark. Returns (parts, warnings).
+    """
+    out, joints, issues = [], [], []
+    for p in parts:
+        if p["type"] == "gasket":
+            joints.append({"at": (p["p"], p["q"]), "part": p, "gasket": p["pos"], "bolts": []})
+        else:
+            out.append(p)
+    lost = 0
+    for b in bolts:
+        host = owner.get(b["master"])
+        j = next((j for j in joints if j["part"] is host), None) if host else None
+        if host and j is None and not b["c"]:
+            b["c"] = host.get(host.get("face", ""))                   # a flange with a known face
+        if j is None and b["c"]:
+            j = next((j for j in joints if any(math_close(b["c"], x) for x in j["at"])), None)
+            if j is None:
+                j = {"at": (b["c"], b["c"]), "part": None, "gasket": None, "bolts": []}
+                joints.append(j)
+        if j:
+            j["bolts"].append(b)
+        else:
+            lost += 1
+    if lost:
+        issues.append(f"{lost} BOLT records without a place, left out")
+    several = 0
+    for j in joints:
+        positions = [None, j["gasket"], None]
+        if j["bolts"]:
+            rows = []
+            for b in j["bolts"]:
+                it, about, ident = b["material"]
+                rows.append((it, about or ("Комплект крепежа" if ru else "Bolt set"), ident, b["bolts"]))
+            it, about, ident, data = rows[0]
+            if len(rows) > 1:
+                several += 1
+                it, ident, data = " + ".join(r[0] for r in rows if r[0]), None, {}
+                about = " + ".join(iso_parts.material_text({"text": r[1], "bolts": r[3]}, ru) for r in rows)
+            positions[2] = mats.position(("bolts", it, about, *sorted(data.items())), it, about, ident, **({"bolts": data} if data else {}))
+        def near(p):
+            """Ends of a part at this joint: (end, face of the joint it touches)."""
+            return [(k, x) for k in ("p", "q") for x in (0, 1) if math_close(p.get(k), j["at"][x])]
+        hosts = [(p, *near(p)[0]) for p in out if p["type"] in ("flange", "valve", "box", "orifice") and near(p)]
+        flange = next((h for h in hosts if h[0]["type"] == "flange" and "joint" not in h[0]), None)
+        host = flange or (hosts[0] if hosts else None)
+        thick = math.dist(*j["at"])
+        if host and thick > .01:
+            p, k, x = host
+            p[k] = j["at"][1 - x]
+            if flange:
+                p["gasket"] = round(thick, 3)
+        while positions[-1] is None and positions:
+            positions.pop()
+        if flange:
+            p = flange[0]
+            p.setdefault("face", flange[1])
+            p["joint"] = [p.pop("pos", None), *positions[1:]]
+        elif positions:
+            out.append({"type": "mark", "c": j["at"][0], "joint": positions, "name": "joint"})
+    if several:
+        issues.append(f"{several} joints with more than one BOLT record: taken as one set, check the list")
+    return out, issues
 
 
 def math_close(a, b):

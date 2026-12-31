@@ -73,12 +73,13 @@ ITEM = {
     "face": one("a", "b"), "neck": FLAG, "gap": NUM, "big": one("a", "b"), "ecc": FLAG, "flat": one("top", "bottom"),
     "dn": either(SIZE, many(SIZE, 2)), "go": GO, "branch": ROWS, "text": ROWS, "pos": POS, "joint": many(either(NAME, NULL)),
     "dim": FLAG, "approx": FLAG, "overlay": FLAG, "support_id": STR, "traverse_id": STR, "od": SIZE, "offset_xyz": XYZ,
-    "size": LENGTH, "skey": STR, "basis": STR, "source_id": NAME, "pipe_id": NAME, "member_ids": many(INT)}
-PIECE = {"no": NAME, "a": NUM, "b": NUM, "cut": NUM, "dn": MAYBE, "source_id": NAME}
+    "gasket": SIZE, "size": LENGTH, "skey": STR, "basis": STR, "source_id": NAME, "pipe_id": NAME, "member_ids": many(INT)}
+PIECE = {"no": NAME, "a": NUM, "b": NUM, "cut": NUM, "dn": MAYBE, "pos": NAME, "source_id": NAME}
 NODE = {"pos": POS, "text": STR, "elev": either(NUM, NULL), "xyz": many(either(NUM, NULL), 3), "size": MAYBE, "dim": FLAG,
         "source_id": NAME}
 END = {"type": one("cont", "open", "cap"), "text": ROWS, "elev": NODE["elev"], "xyz": NODE["xyz"]}
-MATERIAL = {"pos": NAME, "text": STR, "code": STR}
+MATERIAL = {"pos": NAME, "text": STR, "code": STR, "bolts": OBJ}
+BOLTS = {"count": ("a whole number, one or more", lambda v: type(v) is int and v > 0), "dia": SIZE, "len": SIZE}      # of one joint
 DIMENSIONS = {
     "text": one("inline", "above"), "detail": one("standard", "all", "composite", "overall"),
     "supports": one("chain", "baseline", "none"), "valves": one("standard", "center"), "flanges": one("standard", "face"),
@@ -171,6 +172,8 @@ def check(d):
 
     for i, m in enumerate(rows(d, "materials"), 1):
         fields(m, MATERIAL, f"material {i}: ", err, warn, need=("pos",))
+        if isinstance(m.get("bolts"), dict):
+            fields(m["bolts"], BOLTS, f"material {i}: bolts.", err, warn, strict=True)
     for i, g in enumerate(d["legs"] if isinstance(d["legs"], list) else (), 1):
         if not isinstance(g, dict):
             err.append(f"leg {i}: must be an object")

@@ -4,6 +4,7 @@ A part is a dict: type, p and q (its two ends), and by type
   elbow: c, the corner;  tee: c and b, the branch end;  olet: c on the run and b;
   support, mark: only c;  reducer: bore_p, bore_q.
 Optional: text (label rows), pos, kind, ends, face ("p"/"q", joint face of a flange), dn, name;
+  joint, gasket: positions and gasket thickness of a flange joint, a mark carries them where there is no flange;
   approx: "length" (the whole leg is a guess) or "place" (this part, or the pipe next to such a part).
 """
 import math
@@ -39,7 +40,7 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             segs += [[vid(p["p"]), vid(p["c"]), p, "elbow"], [vid(p["c"]), vid(p["q"]), p, "elbow"]]
         elif t == "tee":
             segs += [[vid(p["p"]), vid(p["c"]), p, "tee"], [vid(p["c"]), vid(p["q"]), p, "tee"], [vid(p["c"]), vid(p["b"]), p, "tee"]]
-        elif t in ("support", "mark", "olet") or p.get("overlay"):
+        elif t in ("support", "mark", "olet") or p.get("overlay") or "p" not in p:      # a cap of unknown length
             points.append(p)
         elif np.linalg.norm(p["q"] - p["p"]) <= tol:
             continue                                                  # a gasket: its joint is the vertex
@@ -209,9 +210,11 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
                     g["pieces"][-1]["source_id"] = p["source_id"]
                 if "pipe_dn" in p:
                     g["pieces"][-1]["dn"] = p["pipe_dn"]
+                if p.get("pos") is not None:
+                    g["pieces"][-1]["pos"] = p["pos"]
             elif p["type"] in INLINE:
                 it = {"type": p["type"], "at": round((a + b) / 2, 1), "len": round(b - a, 1)}
-                it.update({k: p[k] for k in ("kind", "ends", "text", "pos", "neck", "drive", "ecc", "source_id") if p.get(k) is not None})
+                it.update({k: p[k] for k in ("kind", "ends", "text", "pos", "joint", "gasket", "neck", "drive", "ecc", "source_id") if p.get(k) is not None})
                 if p.get("approx") and p["approx"] != "length":
                     it["approx"] = True
                 if p["type"] == "valve" and isinstance(p.get("ends"), list):
@@ -230,6 +233,13 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
                         it["ecc"] = True
                         it["text"] = it.get("text", []) + [("offset " if lang == "en" else "смещение ") + f"{p['offset']:.0f}"]
                 g["items"].append(it)
+        found = {p.get("pos") for p in done if p["type"] == "pipe"}
+        if len(found) == 1 and None not in found:                     # one pipe material: say it once for the leg
+            g["pipe_pos"] = found.pop()
+            for piece in g["pieces"]:
+                del piece["pos"]
+        elif found - {None} - {piece.get("pos") for piece in g["pieces"]}:
+            warn.append(f"leg {g['from']}-{g['to']}: a pipe without a known length has a material of its own, not in the parts list")
         # welds: where two parts meet, unless it is a flanged joint; elbows bring their own dots
         for i in range(1, len(path) - 1):
             l, r = ids[i - 1], ids[i]
@@ -265,7 +275,7 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         g, o, u = leg_of(s)
         at_ = float((pos[s[0]] + (pos[s[1]] - pos[s[0]]) * t - o).dot(u))
         it = {"type": p["type"], "at": round(at_, 3 if p["type"] == "support" else 1),
-              **{k: p[k] for k in ("kind", "text", "pos", "basis", "source_id", "pipe_id", "member_ids", "support_id", "od")
+              **{k: p[k] for k in ("kind", "text", "pos", "joint", "basis", "source_id", "pipe_id", "member_ids", "support_id", "traverse_id", "od")
                  if p.get(k) is not None}}
         if p.get("approx") and p["approx"] != "length":
             it["approx"] = True
@@ -276,6 +286,10 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             v = p["b"] - p["c"]
             k = int(np.argmax(np.abs(v)))
             it["go"] = ("EW", "NS", "UD")[k][int(v[k] < 0)]
+        if p["type"] == "cap":
+            n = min(s[:2], key=lambda n: np.linalg.norm(verts[n] - p["c"]))
+            if welded(s, n) and s[3] != "elbow":                      # an elbow brings its own weld
+                g["welds"] = sorted({*g.get("welds", []), it["at"]})
         g.setdefault("items", []).append(it)
         g["items"].sort(key=lambda i: i["at"])
 

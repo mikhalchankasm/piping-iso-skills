@@ -77,7 +77,8 @@ def test_sketch_keeps_its_guesses(tmp_path):
 def test_known_line_has_no_marks(tmp_path):
     d = iso_draw.load(ROOT / "examples/pump-discharge.json")
     _, notes, _ = back(d, tmp_path)
-    assert not notes and "ISO-APPROXIMATE" not in (tmp_path / "line.pcf").read_text(encoding="utf-8")
+    assert [n.split(":")[0].split(" not given")[0] for n in notes] == ["gasket thickness", "bolt size or number"]
+    assert "ISO-APPROXIMATE" not in (tmp_path / "line.pcf").read_text(encoding="utf-8")
 
 
 def test_assumed_elbow_gives_no_cut_length(tmp_path):
