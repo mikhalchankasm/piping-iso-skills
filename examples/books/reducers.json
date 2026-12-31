@@ -1,0 +1,26 @@
+{
+  "title": "Учебная линия  /  DN100–80–50",
+  "lang": "ru", "dn": 100, "elbow": 75,
+  "specification": true, "piece_label": "number", "dot_grid": true,
+  "dimensions": {"text": "above", "supports": "chain"},
+  "legs": [
+    {"from": "A", "to": "B", "go": "E", "len": 4500, "read": [920, 160, 770, 1090, 120, 1440],
+     "items": [
+       {"type": "reducer", "at": 1000, "len": 160, "dn": [100, 80], "pos": 4},
+       {"type": "support", "kind": "clamp", "at": 1850, "pos": 6},
+       {"type": "reducer", "at": 3000, "len": 120, "dn": [80, 50], "pos": 5}
+     ], "support_span": ["weld", "weld"]},
+    {"from": "B", "to": "C", "go": "U", "len": 1600, "dn": 50, "read": [1600]}
+  ],
+  "nodes": {"B": {"pos": 7}},
+  "ends": {"A": {"type": "open", "text": ["Вход DN100"]}, "C": {"type": "open", "text": ["Выход DN50"]}},
+  "materials": [
+    {"pos": 1, "text": "Труба DN100"},
+    {"pos": 2, "text": "Труба DN80"},
+    {"pos": 3, "text": "Труба DN50"},
+    {"pos": 4, "text": "Переход DN100×80"},
+    {"pos": 5, "text": "Переход DN80×50"},
+    {"pos": 6, "text": "Хомут DN80"},
+    {"pos": 7, "text": "Отвод 90° DN50"}
+  ]
+}

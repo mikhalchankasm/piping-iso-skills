@@ -1,0 +1,43 @@
+{
+  "lang": "ru",
+  "traverses": [{
+    "id": "ТР-01", "axis": [[3200, 0, 2400], [3200, 1600, 2400]],
+    "members": [
+      {"pos": "М1", "text": "Поперечина   L 1600", "qty": 1},
+      {"pos": "М2", "text": "Стойка", "qty": 2}
+    ]
+  }],
+  "lines": [
+    {
+      "id": "100-В1-01", "dn": 100, "points": {"A": [0, 270, 454]},
+      "elbow": 150, "nodes": {"C": {"pos": 3}},
+      "ends": {"A": {"type": "open"}, "B": {"type": "open"}},
+      "specification": true, "pipe_pos": 1, "dot_grid": true,
+      "book": {"welds": ["Ш1"]},
+      "legs": [{"from": "A", "to": "C", "go": "U", "len": 2000},
+        {"from": "C", "to": "B", "go": "E", "len": 5500,
+        "items": [
+          {"type": "support", "kind": "clamp", "at": 850, "pos": 2, "support_id": "Х-01"},
+          {"type": "support", "kind": "clamp", "at": 3200, "pos": 2, "support_id": "Х-02", "traverse_id": "ТР-01", "od": 108}
+        ]}],
+      "materials": [{"pos": 1, "text": "Труба 108×4"}, {"pos": 2, "text": "Хомут DN100"},
+                    {"pos": 3, "text": "Отвод 90° DN100"}]
+    },
+    {
+      "id": "150-В1-02", "dn": 150, "points": {"A": [6000, 790, 2479.5]},
+      "ends": {"A": {"type": "open"}, "B": {"type": "open"}},
+      "specification": true, "pipe_pos": 1, "dot_grid": true,
+      "legs": [{"from": "A", "to": "B", "go": "W", "len": 5100,
+        "items": [{"type": "support", "at": 2800, "support_id": "ОП-01", "traverse_id": "ТР-01", "od": 159}]}],
+      "materials": [{"pos": 1, "text": "Труба 159×4,5"}]
+    },
+    {
+      "id": "50-В1-03", "dn": 50, "points": {"A": [700, 1280, 2428.5]},
+      "ends": {"A": {"type": "open"}, "B": {"type": "open"}},
+      "specification": true, "pipe_pos": 1, "dot_grid": true,
+      "legs": [{"from": "A", "to": "B", "go": "E", "len": 4000,
+        "items": [{"type": "support", "kind": "clamp", "at": 2500, "pos": 2, "support_id": "Х-01", "traverse_id": "ТР-01", "od": 57}]}],
+      "materials": [{"pos": 1, "text": "Труба 57×3"}, {"pos": 2, "text": "Хомут DN50"}]
+    }
+  ]
+}

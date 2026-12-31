@@ -26,15 +26,64 @@ python iso_run.py line.json -o out
 ```
 
 1. `--list` first. Parts are recognised by name, then by shape; `by shape` deserves a second look, `?` needs `--as "NAME=TYPE[:KIND]"`.
-2. A plant model holds many lines: `--under` takes one sub-assembly. The file must contain one line.
+2. Select one connected line with `--under` or `--occurrences`. For multiple lines on shared steel use the manifest below.
 3. After conversion read the warnings. *Separate pieces of pipe* means a part between two pipes was missed: find it in `--list` and name it with `--as`. Do not draw a line that fell apart.
 4. Compare with the model: number of elbows and tees, overall lengths, the ends.
 5. Complete `iso.json` by hand where the model is silent: line number in `title`, continuations in `ends`, flow, positions.
 
 Limits: the sizes come from outside diameters; fillet welds, threads and slopes are not recognised; an eccentric reducer is straightened and labelled with its offset; elbows must be exact tori (faceted or meshed models do not work - get a PCF or read a drawing instead).
 
+## Shared crossbeam in STEP
+
+Run `from_step.py model.step --traverses manifest.json -o rack.json`, then `iso_run.py rack.json -o out`. Use the same `--under` scope as for `--list`. Give each line an `id`, disjoint `occurrences` and an optional XYZ `start`. For each traverse provide the top axis and steel schedule as in [the project format](../piping-isometric/references/iso-json.md), plus `member_ids` from the same listing. Use `lines` on a traverse to select participating line IDs, defaulting to all. Confirm one finite tangent contact per participating line and frame, and review the restraint separately. The [worked example](../../docs/traverses.ru.md) includes a manifest.
+
 ## Out to PCF
 ```
 python to_pcf.py line.json --dn 100 -o line.pcf
 ```
 Elbows are taken as 1.5 D unless `--elbow-r` or `nodes.X.size` says otherwise; reducers need `"dn": [large, small]`. Have the receiving program check the file: material codes are not included.
+
+Check each reducer's `big` end against the direction of its leg. Compare DN at both ends of the leg, at supports and on individual cuts. Threaded valves with two SC ends use `ends: threaded`. Check each mixed valve end separately. Verify unequal fitting takeouts and eccentric offsets against physical port coordinates before re-export. Keep the source SKEY when supplied. A mixed valve without an SKEY carries its kind in a custom attribute for local round trips. Verify the symbol in the receiving program.
+
+## Saved Navis Helper export
+
+Keep Navis Helper separate from the drawing engine. With the intended model active, export a bounded subtree via `export_subtree_bounding_boxes`. Verify the document, frame, units in mm, scope, row count and any skipped or truncated results. Keep the CSV and source references local.
+
+Run `python from_navis.py bounds.csv selection.json -o line.json` from the scripts folder. The selection identifies the intended occurrences by exact `source_file` and `path`. For each occurrence supply confirmed model coordinates from properties, engineering data or a matched STEP model. Keep the source of those coordinates with each record. The example below describes a single straight pipe in a matching CSV.
+
+```json
+{
+  "document": "Demo.nwd", "frame": "XYZ Z-up", "units": "mm", "title": "Demo",
+  "components": [
+    {"source_file": "Plant", "path": "Main / tube", "source": "confirmed connectors",
+     "geometry": {"type": "pipe", "dn": 32, "p": [0,0,0], "q": [1000,0,0]}}
+  ]
+}
+```
+
+Use `p` and `q` for ports, `c` for elbow and tee centre, `b` for a tee branch port. A support needs `c` at the pipe axis. Bounds alone are insufficient for a route. The adapter checks identities and bounds and reports missing or ambiguous geometry. The CSV contains no independent proof of coordinate frame. Confirm registration before mixing exports. Always review the result against a trusted source before adding drawing options.
+
+### Property-based ports
+
+Use `from_navis.py bounds.csv selection.json --properties snapshot.json -o line.json` when verified world coordinates are present on the selected occurrences. Save the complete `results` array and `partial` flag from `item_properties_by_handle` with the same `document` and `frame` as the selection. Remove runtime handles. Resolve every item by `sourceFile` and `path`. A truncated response or ambiguous field requires a narrower export.
+
+In the selection, give each mapped component its type in `geometry` and omit the mapped coordinates. Here is a fictitious top-level field for properties in metres and nominal size in mm.
+
+```json
+{
+  "property_map": {
+    "pipe": {"category": "Ports", "mm_per_unit": 1000,
+             "p": ["StartX", "StartY", "StartZ"], "q": ["EndX", "EndY", "EndZ"], "dn": "DN"}
+  }
+}
+```
+
+Use exact category and property names (display or internal). Add `c` for an elbow or tee centre and `b` for a tee branch. Confirm the numeric units and world frame independently. Instance translation, rotation and bounding boxes do not specify ports.
+
+## Review of occurrences and exchanges
+
+STEP import records assembly ancestry and occurrence IDs in `source_items`. Use `--list` and then `--occurrences 2 3 5` to keep specific occurrences from the same file and `--under` scope. Recheck IDs after any revision. The converter reports nominal pipe lengths that differ from the measured length by more than 0.5 mm. Inspect warnings about overlapping flat flanges. It treats an overlaid flange at a pipe end as a slip-on candidate and retains the pipe cut. Confirm its joint with the engineer.
+
+The converter groups touching structural profiles under the same parent path. Use `--as "Profile name=structure"` for unrecognised profiles. A unique contact with the trimmed bearing face may be off-centre. The contact midpoint defines the axis. Check the reported member IDs, pipe ID and restraint. Multiple candidate contacts are reported and omitted. Enter reviewed material positions separately. A repeated position in one support's list counts multiple identical parts at that axis.
+
+On PCF exchange the local attributes `COMPONENT-ATTRIBUTE8 ISO-SUPPORT-ID=...` and `COMPONENT-ATTRIBUTE10 ISO-SUPPORT-KIND=...` carry the support ID and kind. Other readers may ignore them. Verify ports, bore, direction in model coordinates and cut lengths after a round trip. Local station values may reverse when the walk starts at the opposite end.

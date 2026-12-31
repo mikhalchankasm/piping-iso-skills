@@ -30,8 +30,30 @@ def main():
     ap.add_argument("src")
     ap.add_argument("-o", "--out", default="out")
     ap.add_argument("--source", help="picture the description was read from")
+    ap.add_argument("--split", nargs="+", metavar="WELD", help="issue a book at named welds in route order")
+    ap.add_argument("--reuse-split", metavar="CHECK_JSON", help="repeat prior sheet boundaries after checking welds and coordinates")
+    ap.add_argument("--paper", choices=["A3", "A2", "A1", "A0"], help="landscape format")
+    ap.add_argument("--auto-sheets", type=int, help="balance the line across N sheets, keeping --split breaks")
+    ap.add_argument("--overview", action="store_true", help="one sheet without dimension lines")
+    ap.add_argument("--a0", action="store_true", help="also compose an A0 board with up to three details")
     a = ap.parse_args()
     data = iso_draw.load(a.src)
+    if "traverses" in data:
+        import iso_traverse
+        if a.source or a.split or a.reuse_split or a.auto_sheets is not None or a.overview or a.a0:
+            ap.error("use book options inside each line of a traverse project")
+        out = os.path.join(a.out, os.path.splitext(os.path.basename(a.src))[0])
+        try:
+            result = iso_traverse.release(data, out, a.paper)
+        except ValueError as exc:
+            ap.error(str(exc))
+        for warning in result["warnings"]:
+            print("warning:", warning)
+        print(f"{out}.pdf: {len(result['traverses'])} traverses, {len(result['lines'])} lines, "
+              f"{result['contacts']} contacts. Report: {out}_check.json")
+        if not result["clean"]:
+            sys.exit("Check the reported drawing conflicts before use.")
+        return
     err, warn = iso_validate.check(data)
     for w in warn:
         print("warning:", w)
@@ -41,6 +63,50 @@ def main():
         sys.exit(1)
     os.makedirs(a.out, exist_ok=True)
     out = os.path.join(a.out, os.path.splitext(os.path.basename(a.src))[0])
+    import iso_book
+    options = data.get("book", {})
+    if not isinstance(options, dict):
+        ap.error("book must be an object")
+    if a.reuse_split:
+        if a.split or a.auto_sheets is not None or a.overview:
+            ap.error("--reuse-split conflicts with --split, --auto-sheets and --overview")
+        try:
+            previous = iso_draw.load(a.reuse_split)
+            a.split = iso_book.repeat_breaks(data, previous)
+            a.paper = a.paper or previous.get("format")
+        except (ValueError, OSError) as exc:
+            ap.error(str(exc))
+    if a.overview:
+        if a.split or a.auto_sheets or a.a0:
+            ap.error("use --overview separately from book options")
+        data = iso_book.overview(data, a.paper or "A3")
+        out += "_overview"
+    elif a.split or "book" in data or a.auto_sheets is not None or a.a0:
+        explicit = a.split or a.auto_sheets is not None
+        try:
+            result = iso_book.release(data, out, (a.split or []) if explicit else options.get("welds", []),
+                                      a.paper or options.get("paper", "A3"),
+                                      a.auto_sheets if explicit else options.get("count"), a.a0 or options.get("a0", False))
+        except ValueError as exc:
+            ap.error(str(exc))
+        for warning in result["warnings"]:
+            if warning not in warn:
+                print("warning:", warning)
+        print("Transitions:", ", ".join(link["weld"] for link in result["transitions"]))
+        if a.source:
+            try:
+                for i in range(1, len(result["sheets"]) + 1):
+                    stem = os.path.join(out + "_sheets", f"{os.path.basename(out)}-{i:02d}")
+                    compare(a.source, stem + ".png", stem + "_compare.png")
+            except OSError as exc:
+                print(f"no comparison: {exc}")
+        print(f"{out}.pdf: {len(result['sheets'])} sheets, {result['welds']} welds, "
+              f"{result['cuts']} cuts. Report: {out}_check.json")
+        if not result["clean"]:
+            sys.exit("Check the reported drawing conflicts before use.")
+        return
+    if a.paper:
+        data["sheet"] = iso_book.PAPER[a.paper]
     r = iso_draw.draw(data, out)
     files = [out + e for e in (".dxf", ".pdf", ".png")] + iso_lists.write(data, out, r["weld_list"])
     _, pairs, struck = iso_check.check(out + ".dxf")

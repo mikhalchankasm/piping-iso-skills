@@ -2,7 +2,7 @@
 
 [Русская версия](README.ru.md)
 
-Give an AI agent a hand sketch, a photo, a flat drawing, a PCF or a STEP model of a pipe line, and get a clean isometric: DXF, PDF, PNG, plus weld, cut and component lists.
+Give an AI agent a hand sketch, a photo, a flat drawing, a PCF or a STEP model of a pipe line, and get a clean isometric with DXF, PDF, PNG, weld and cut lists, a component list and a support schedule.
 
 ![Sketch and result](docs/sketch-compare.png)
 
@@ -46,12 +46,36 @@ What the sheet has: two-level dimension chains (parts and overall), numbered wel
 
 ![Symbols](docs/symbols.png)
 
+## Sketch with a grouped bill of materials
+
+Add naming and drawing preferences to your sketch request. For example, “Call all DN80 pipe T-01. Group the parts, add an isometric dot grid, place dimensions above the lines and put the cut lengths in a separate table.”
+
+```
+python skills/piping-isometric/scripts/iso_run.py examples/sketch-spec-ru.json -o out --source examples/sketch.jpg
+```
+
+See the [worked example](examples/sketch-spec-ru.json) and [drawing options](skills/piping-isometric/references/iso-json.md#drawing-options). A star beside a pipe length marks a partial total.
+
+Support and clamp axes are dimensioned in a chain by default. Set `"dimensions": {"supports": "baseline"}` for a common origin, or use `"none"` to keep the symbols and labels without support dimensions.
+
+![Grouped bill of materials and cut table](docs/sketch-spec-ru.png)
+
+Set `"dimensions": {"rounding": {"step": 5, "mode": "nearest", "highlight": true}}` to round dimension labels to 5 mm and show changed values in red. Use `"up"` to round upwards or `"balanced"` to carry the remainder along a chain. Geometry and cut lists stay unchanged. The sheet reports differences between complete rounded chains and overall dimensions.
+
+See [support references](examples/books/references.json) for valve centre and flange face dimensions. Enable `support_tags` to match labels to the separate `*_supports.csv` schedule. The [offset example](examples/books/offset.json) uses mixed valve ends, unequal elbow takeouts and a transverse shift.
+
+Run `python skills/piping-isometric/scripts/iso_run.py examples/books/traverse.json -o out` for a [shared crossbeam](examples/books/traverse.json). The first sheet locates three pipes along the beam. Each line owns its clamps and dimensions. The steel schedule counts the frame once.
+
+## Drawing sets
+
+Run `python skills/piping-isometric/scripts/iso_run.py examples/books/header.json -o out/demo` for a three-sheet A3 book. Set explicit break welds or use `--auto-sheets 2 --paper A2`. Use `--a0` for an additional board, or `--overview` for just the undimensioned view. See [book settings](skills/piping-isometric/references/iso-json.md#sheet-books) and the [offline Navis Helper workflow](skills/piping-from-model/SKILL.md#saved-navis-helper-export).
+
 ## Limits
 
 - The result is a working drawing **to be checked by an engineer**. It is not a calculation and not an approved document.
-- Not to scale; no title block and no bill of materials on the sheet (the lists are CSV files).
+- Sheets are schematic and have no title block. The on-sheet bill of materials is optional. Lists are also available as CSV files.
 - A sketch is read by the agent, not by the script. Give it chained *and* overall dimensions or elevations, so that there is something to check against.
-- STEP: exact geometry only, one line per file or sub-assembly. Tested on an invented model; expect to name some parts of a real one by hand.
+- STEP needs exact geometry. Select one connected route per line. Use `--traverses` to specify multiple selections and shared steel. Tested on synthetic geometry.
 - PCF: geometry, sizes, component types and tags. Export has been tested by reading it back, not in third-party programs.
 - Symbols follow common practice, not one particular standard.
 

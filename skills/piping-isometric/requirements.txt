@@ -2,3 +2,4 @@ ezdxf>=1.4
 numpy
 matplotlib
 pillow
+pypdf>=5

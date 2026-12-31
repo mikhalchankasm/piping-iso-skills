@@ -5,12 +5,13 @@ usage: python from_pcf.py line.pcf [-o line.json] [--lang en|ru]
 import argparse
 import json
 import os
+import math
 
 import route
 
 KIND = {"VT": "gate", "VG": "globe", "VB": "ball", "VC": "check", "VY": "butterfly", "VN": "needle", "VP": "plug", "VK": "plug",
         "V3": "3way", "VR": "gate"}
-ENDS = {"FL": "flanged", "BW": "bw", "SW": "sw", "SC": "sw"}
+ENDS = {"FL": "flanged", "BW": "bw", "SW": "sw", "SC": "threaded"}
 TYPE = {"PIPE": "pipe", "PIPE-FIXED": "pipe", "ELBOW": "elbow", "BEND": "elbow", "ELBOW-REDUCING": "elbow", "TEE": "tee",
         "TEE-SET-ON": "tee", "TEE-STUB": "tee", "CROSS": "tee", "OLET": "olet", "REDUCER-CONCENTRIC": "reducer",
         "REDUCER-ECCENTRIC": "reducer", "FLANGE": "flange", "FLANGE-BLIND": "flange", "FLANGE-REDUCING-CONCENTRIC": "flange",
@@ -54,10 +55,12 @@ def convert(path, lang="en"):
             elif k2 == "DESCRIPTION" and code:
                 desc[code] = v2
     parts, ends, unknown, title = [], [], [], ""
+    issues = []
 
     def pt(v):
         f = v.split()
-        return [float(x) * ks for x in f[:3]], (float(f[3]) * kb if len(f) > 3 and f[3].replace(".", "", 1).isdigit() else None)
+        bore = float(f[3]) * kb if len(f) > 3 and f[3].replace(".", "", 1).isdigit() else None
+        return [float(x) * ks for x in f[:3]], int(bore) if bore and bore.is_integer() else bore
 
     pos = {}
     for k, v, sub in bl:
@@ -81,7 +84,7 @@ def convert(path, lang="en"):
         t, skey = TYPE[k], (a.get("SKEY") or [""])[0].upper()
         e = [pt(x) for x in a.get("END-POINT", [])]
         c = pt((a.get("CENTRE-POINT") or a.get("CO-ORDS") or ["0 0 0"])[0])[0]
-        p = {"type": t, "name": skey or k, "dn": round(e[0][1]) if e and e[0][1] else None}
+        p = {"type": t, "name": skey or k, "dn": e[0][1] if e else None}
         it, tag = (a.get("ITEM-CODE") or [None])[0], (a.get("TAG") or a.get("NAME") or [None])[0]
         if it and t not in ("pipe", "gasket"):
             p["pos"] = pos.setdefault(it, len(pos) + 1)
@@ -90,14 +93,27 @@ def convert(path, lang="en"):
                 continue
             p.update(p=e[0][0], q=e[1][0], c=c)
             if t == "tee":
-                b = pt((a.get("BRANCH1-POINT") or [None])[0])[0] if a.get("BRANCH1-POINT") else (e[2][0] if len(e) > 2 else None)
+                b = pt(a["BRANCH1-POINT"][0]) if a.get("BRANCH1-POINT") else (e[2] if len(e) > 2 else None)
                 if b is None:
                     continue
-                p["b"] = b
+                p["b"], p["branch_dn"] = b
+            reaches = [math.dist(c, p[key]) for key in ("p", "q", "b") if key in p]
+            if min(reaches) > 0 and max(reaches) - min(reaches) < .001:
+                p["size"] = round(reaches[0], 4)
+            elif min(reaches) > 0:
+                p["asymmetric"] = True
+            else:
+                issues.append(f"{k} at {c}: zero takeout, check each port before re-export")
         elif t == "olet":
             p.update(c=c, b=pt((a.get("BRANCH1-POINT") or a.get("END-POINT"))[0])[0])
         elif t == "support":
             p.update(c=c, text=[x for x in (tag,) if x])
+            for attr in a.get("COMPONENT-ATTRIBUTE8", []):
+                if attr.startswith("ISO-SUPPORT-ID="):
+                    p["support_id"] = attr.split("=", 1)[1]
+            for attr in a.get("COMPONENT-ATTRIBUTE10", []):
+                if attr.startswith("ISO-SUPPORT-KIND="):
+                    p["kind"] = attr.split("=", 1)[1]
         else:
             if len(e) < 2:
                 if t != "cap" and len(e) == 1 and "CENTRE-POINT" in a:
@@ -108,6 +124,8 @@ def convert(path, lang="en"):
                     unknown.append(k)
                     continue
             p.update(p=e[0][0], q=e[1][0])
+            if t == "pipe" and e[0][1]:
+                p["pipe_dn"] = e[0][1]
             if t == "gasket":
                 p["type"] = "gasket"
             if t in ("valve", "box", "cap", "orifice"):
@@ -115,19 +133,40 @@ def convert(path, lang="en"):
                 p["ends"] = ENDS.get(skey[2:4], "bw" if t == "cap" else "flanged")
             if t == "valve":
                 p["kind"] = "3way" if k == "VALVE-3WAY" else KIND.get(skey[:2], "gate")
+                for attr in a.get("COMPONENT-ATTRIBUTE9", []):
+                    if not skey and attr.startswith("ISO-VALVE-KIND="):
+                        p["kind"] = attr.split("=", 1)[1]
+                codes = [row.split()[-1].upper() for row in a.get("END-POINT", [])]
+                if len(codes) == 2 and codes[0] == codes[1] and codes[0] in ENDS:
+                    p["ends"] = ENDS[codes[0]]
+                elif len(codes) == 2 and all(code in ENDS for code in codes):
+                    p["ends"] = [ENDS[code] for code in codes]
+                    if skey:
+                        p["skey"] = skey
+                elif any(code in ENDS for code in codes):
+                    issues.append(f"{k} at {p['p']}: incomplete end types {codes}, check both joints")
                 if skey[:2] == "VR":
                     p["drive"] = "relief"
             if t == "reducer":
-                p.update(bore_p=e[0][1] or 1, bore_q=e[1][1] or 0, ecc=k.endswith("ECCENTRIC") or None)
+                p.update(bore_p=e[0][1] or 0, bore_q=e[1][1] or 0, ecc=k.endswith("ECCENTRIC") or None)
                 if e[0][1] and e[1][1]:
                     p["text"] = [f"DN{e[0][1]:.0f}x{e[1][1]:.0f}"]
+                if not all((p["bore_p"], p["bore_q"])) or p["bore_p"] == p["bore_q"]:
+                    issues.append(f"{k} at {p['p']}: missing or identical reducer bores, confirm both sizes")
             if t == "flange":
                 p["neck"] = skey[2:4] == "WN"
+                faces = [side for side, row in zip(("p", "q"), a.get("END-POINT", []))
+                         if row.split()[-1].upper() == "FL"]
+                if len(faces) == 1:
+                    p["face"] = faces[0]
         parts.append(p)
     parts, gaskets = join_gaskets(parts)
     doc, warn = route.build(parts, 1.0, lang, ends_info=ends)
     if unknown:
         warn.append("drawn as a box or left out: " + ", ".join(sorted(set(unknown))))
+    if issues:
+        doc["import_warnings"] = issues
+        warn.extend(issues)
     mats = [{"pos": n, "code": c, "text": desc.get(c, "")} for c, n in pos.items()]
     return {"title": title, "source": "PCF: " + os.path.basename(path), **doc, "materials": mats}, warn
 

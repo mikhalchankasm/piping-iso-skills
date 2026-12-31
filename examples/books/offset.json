@@ -1,0 +1,27 @@
+{
+  "title": "DN100–50  /  Смещение оси",
+  "lang": "ru", "dn": 100, "specification": true, "piece_label": "number",
+  "support_tags": true, "dimensions": {"detail": "all", "text": "above"},
+  "legs": [
+    {"from": "A", "to": "B", "go": "E", "len": 3000, "takeouts": {"B": 105},
+     "read": [500, 200, 1400, 200, 595, 105],
+     "items": [
+       {"type": "reducer", "dn": [100, 50], "at": 600, "len": 200, "ecc": true,
+        "offset_xyz": [0, 12, -16], "pos": 3, "text": ["ΔY +12   ΔZ −16"]},
+       {"type": "support", "kind": "clamp", "at": 1200, "pos": 4, "support_id": "Х-07"},
+       {"type": "valve", "kind": "ball", "ends": ["threaded", "bw"], "at": 2200, "len": 200,
+        "pos": 5, "text": ["SC / BW"]}
+     ]},
+    {"from": "B", "to": "C", "go": "N", "len": 1300, "dn": 50, "takeouts": {"B": 75},
+     "origin_offset": [0, 12, -16], "read": [75, 1225]}
+  ],
+  "ends": {"A": {"type": "open", "xyz": [0, 0, 0]}, "C": {"type": "open", "xyz": [3000, 1312, -16]}},
+  "nodes": {"B": {"pos": 6}},
+  "materials": [
+    {"pos": 1, "text": "Труба DN100"}, {"pos": 2, "text": "Труба DN50"},
+    {"pos": 3, "text": "Переход эксцентрический DN100×50"},
+    {"pos": 4, "text": "Хомут DN50"}, {"pos": 5, "text": "Кран шаровой DN50 SC/BW"},
+    {"pos": 6, "text": "Отвод DN50, вылеты 105 и 75 мм"}
+  ],
+  "notes": ["Учебный пример. Ось показана спрямлённо. Смещение 20 мм учтено в координатах."]
+}

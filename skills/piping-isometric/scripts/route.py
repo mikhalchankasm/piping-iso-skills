@@ -36,7 +36,7 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             segs += [[vid(p["p"]), vid(p["c"]), p, "elbow"], [vid(p["c"]), vid(p["q"]), p, "elbow"]]
         elif t == "tee":
             segs += [[vid(p["p"]), vid(p["c"]), p, "tee"], [vid(p["c"]), vid(p["q"]), p, "tee"], [vid(p["c"]), vid(p["b"]), p, "tee"]]
-        elif t in ("support", "mark", "olet"):
+        elif t in ("support", "mark", "olet") or p.get("overlay"):
             points.append(p)
         elif np.linalg.norm(p["q"] - p["p"]) <= tol:
             continue                                                  # a gasket: its joint is the vertex
@@ -44,9 +44,11 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             segs.append([vid(p["p"]), vid(p["q"]), p, "body"])
     segs = [s for s in segs if s[0] != s[1]]
 
-    def nearest(c, only=None):
+    def nearest(c, only=None, pipe_id=None):
         best = None
         for s in segs:
+            if pipe_id is not None and (s[2]["type"] != "pipe" or s[2].get("source_id") != pipe_id):
+                continue
             if only and s[2]["type"] not in only:
                 continue
             a, b = verts[s[0]], verts[s[1]]
@@ -111,8 +113,9 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
                         w = unit(verts[x[1]] - verts[x[0]])
                         if x[2] is not s[2] and abs(w.dot(unit(v))) > .8:
                             side = v - w * v.dot(w)
-                            if np.linalg.norm(side) > .5:
+                            if np.linalg.norm(side) > .0001:
                                 s[2]["offset"] = float(np.linalg.norm(side))
+                                s[2]["offset_xyz"] = side if s[0] == n else -side
                             v = w * v.dot(w)
                             break
                 order.append(s)
@@ -167,7 +170,19 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         u = unit(pos[path[-1]] - o)
         st = [float((pos[n] - o).dot(u)) for n in path]
         g = {"from": name(path[0]), "to": name(path[-1]), "items": [], "welds": [], "pieces": [], "bare": []}
-        dn = [s[2]["dn"] for s in ids if s[2].get("dn")]
+        shift = verts[path[0]] - o
+        if np.linalg.norm(shift) > .0001:
+            g["origin_offset"] = shift.round(6).tolist()
+        for n, adj, part in ((path[0], path[1], ids[0][2]), (path[-1], path[-2], ids[-1][2])):
+            if part.get("asymmetric") and np.linalg.norm(verts[n] - part["c"]) <= tol:
+                g.setdefault("takeouts", {})[name(n)] = round(float(np.linalg.norm(verts[n] - verts[adj])), 4)
+        dn = []
+        for a, b, part, kind in ids:
+            size = part.get("dn")
+            if kind == "tee" and part.get("branch_dn") and b == vid(part["b"]):
+                size = part["branch_dn"]
+            if size:
+                dn.append(size)
         if dn:
             g["dn"] = max(set(dn), key=dn.count)
         done = []
@@ -182,15 +197,27 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             if p["type"] == "pipe":
                 no += 1
                 g["pieces"].append({"no": no, "a": round(a, 1), "b": round(b, 1), "cut": round(b - a)})
+                if "source_id" in p:
+                    g["pieces"][-1]["source_id"] = p["source_id"]
+                if "pipe_dn" in p:
+                    g["pieces"][-1]["dn"] = p["pipe_dn"]
             elif p["type"] in INLINE:
                 it = {"type": p["type"], "at": round((a + b) / 2, 1), "len": round(b - a, 1)}
-                it.update({k: p[k] for k in ("kind", "ends", "text", "pos", "neck", "drive", "ecc") if p.get(k) is not None})
+                it.update({k: p[k] for k in ("kind", "ends", "text", "pos", "neck", "drive", "ecc", "source_id") if p.get(k) is not None})
+                if p["type"] == "valve" and isinstance(p.get("ends"), list):
+                    it["ends"] = p["ends"] if fwd else p["ends"][::-1]
+                    if p.get("skey"):
+                        it["skey"] = p["skey"]
                 if p["type"] == "flange":
                     f = p.get("face") or flange_face(p, s, at)
                     it["face"] = "b" if (f == "q") == fwd else "a"
                 if p["type"] == "reducer":
                     it["big"] = "a" if (p.get("bore_p", 1) >= p.get("bore_q", 0)) == fwd else "b"
+                    if p.get("bore_p") and p.get("bore_q") and p["bore_p"] != p["bore_q"]:
+                        it["dn"] = sorted([p["bore_p"], p["bore_q"]], reverse=True)
                     if p.get("offset"):
+                        it["offset_xyz"] = (p["offset_xyz"] * (1 if fwd else -1)).round(6).tolist()
+                        it["ecc"] = True
                         it["text"] = it.get("text", []) + [("offset " if lang == "en" else "смещение ") + f"{p['offset']:.0f}"]
                 g["items"].append(it)
         # welds: where two parts meet, unless it is a flanged joint; elbows bring their own dots
@@ -216,14 +243,23 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         return out[k], o, u
 
     for p in points:
-        d, s, t = nearest(p["c"])
+        hit = nearest(p["c"], pipe_id=p.get("pipe_id"))
+        if hit is None:
+            warn.append(f"missing source pipe {p.get('pipe_id')}, {p['type']} left out")
+            continue
+        d, s, t = hit
         lim = 1.5 * (p.get("dn") or s[2].get("dn") or 300) + 150
         if d > lim:
             warn.append(f"{p['type']} {p.get('name', '')} is {d:.0f} mm away from the pipe: left out")
             continue
         g, o, u = leg_of(s)
         at_ = float((pos[s[0]] + (pos[s[1]] - pos[s[0]]) * t - o).dot(u))
-        it = {"type": p["type"], "at": round(at_, 1), **{k: p[k] for k in ("kind", "text", "pos") if p.get(k) is not None}}
+        it = {"type": p["type"], "at": round(at_, 3 if p["type"] == "support" else 1),
+              **{k: p[k] for k in ("kind", "text", "pos", "basis", "source_id", "pipe_id", "member_ids", "support_id", "od")
+                 if p.get(k) is not None}}
+        if p.get("overlay"):
+            it.update(overlay=True, neck=False, len=round(float(p["len"]), 3),
+                      face="a" if (p["outer"] - p["c"]).dot(u) < 0 else "b")
         if p["type"] == "olet":
             v = p["b"] - p["c"]
             k = int(np.argmax(np.abs(v)))
@@ -233,9 +269,10 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
 
     for s in segs:                                                    # part numbers of elbows and tees
         p, corner = s[2], s[2].get("c")
-        if s[3] in ("elbow", "tee") and (p.get("pos") is not None or p.get("text")):
+        if s[3] in ("elbow", "tee") and (p.get("pos") is not None or p.get("text") or p.get("source_id") or p.get("size")):
             n = name(vid(corner))
-            info[n] = {k: v for k, v in (("pos", p.get("pos")), ("text", " ".join(p.get("text") or []))) if v}
+            info[n] = {k: v for k, v in (("pos", p.get("pos")), ("size", p.get("size")),
+                                         ("source_id", p.get("source_id")), ("text", " ".join(p.get("text") or []))) if v}
     ends = {}
     for n in pos:
         if len(at[n]) == 1:
@@ -251,10 +288,12 @@ def welded(s, n):
     """Is this end of the part a welding end?"""
     p = s[2]
     e = (p.get("ends") or "bw") if p["type"] in ("valve", "box", "bellows") else p.get("ends", "bw")
+    if isinstance(e, list):
+        e = e[0 if s[0] == n else 1]
     if p["type"] == "flange":
         f = p.get("face")
         return f is None or n != (s[1] if f == "q" else s[0])
-    return e != "flanged" and p["type"] != "orifice"
+    return e not in ("flanged", "threaded") and p["type"] != "orifice"
 
 
 def flange_face(p, s, at):

@@ -12,8 +12,10 @@ import json
 import math
 import os
 import sys
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
 
 import ezdxf
+import iso_parts
 import numpy as np
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.fonts import fonts
@@ -78,6 +80,34 @@ def V(*a):
 def unit(v):
     n = np.linalg.norm(v)
     return v / n if n > 1e-9 else v * 0
+
+
+def round_length(length, rounding, start=0):
+    """Round once from model mm. Discard floating point noise at exact multiples and ties."""
+    value = Decimal(str(round(float(length), 9)))
+    step = rounding["step"]
+    rule = ROUND_CEILING if rounding.get("mode") == "up" else ROUND_HALF_UP
+    if rounding.get("mode") == "balanced":
+        # Differences of rounded cumulative stations telescope to the rounded total.
+        origin = Decimal(str(round(float(start), 9)))
+        finish = Decimal(str(round(float(start + length), 9)))
+        shown = ((finish / step).to_integral_value(rounding=rule)
+                 - (origin / step).to_integral_value(rounding=rule)) * step
+    else:
+        shown = (value / step).to_integral_value(rounding=rule) * step
+    # Never label a positive interval as zero.
+    return (shown, shown != value) if shown else (value, False)
+
+
+def dimension_label(length, rounding, precise=False, approx=False, start=0):
+    """Text and change flag stay together through placement and DXF export."""
+    if rounding:
+        shown, changed = round_length(length, rounding, start)
+        text = format(shown.normalize(), "f")
+    else:
+        changed = False
+        text = f"{length:.2f}".rstrip("0").rstrip(".") if precise else f"{length:.0f}"
+    return ("~" if approx else "") + text, changed
 
 
 # ---------------------------------------------------------------- collisions
@@ -151,9 +181,24 @@ SYM_LEN = {"valve": 11.0, "reducer": 7.0, "flange": 3.4, "orifice": 3.0, "bellow
            "box": 9.0, "support": 0.0, "olet": 0.0, "weld": 0.0, "mark": 0.0}
 
 
+def model_offset(g, station):
+    """Cumulative world offset relative to the straightened drawing axis."""
+    shift = g["shift"].copy()
+    for a, b, delta in g["offsets"]:
+        if station > a:
+            shift += delta * min(1., (station - a) / (b - a))
+    return shift
+
+
 class Iso:
     def __init__(self, data):
         self.d = data
+        self.dimensions = data.get("dimensions", {})
+        self.rounding = self.dimensions.get("rounding")
+        self.highlight = bool(self.rounding and self.rounding.get("highlight", True))
+        self.detail = self.dimensions.get("detail", "standard")
+        self.support_mode = self.dimensions.get("supports", "chain")
+        self.above = self.dimensions.get("text") == "above"
         view = {"x": "up-right", "y": "up-left", **data.get("view", {})}
         self.ax = [V(*PAPER[view["x"]]), V(*PAPER[view["y"]]), V(0, 1)]
         self.view = view
@@ -181,14 +226,129 @@ class Iso:
             self.at.setdefault(g["a"], []).append((g, 0))
             self.at.setdefault(g["b"], []).append((g, 1))
         self.ends = data.get("ends", {})
+        self.model_nodes = {}
+        self.supports = [(g, it) for g, start in self.route()
+                         for it in (g["items"] if start == g["a"] else reversed(g["items"]))
+                         if it["type"] == "support"]
+        self.name_supports()
         for g in self.legs:
+            sizes = g["g"].get("takeouts", {})
+            if not isinstance(sizes, dict) or any(n not in (g["a"], g["b"]) or
+                    not (self.corner(n) or len(self.at[n]) >= 3) or type(size) not in (int, float)
+                    or not 0 < size <= g["L"] + .001 for n, size in sizes.items()):
+                raise ValueError("takeouts must be positive distances to fitting faces on this leg")
+            g["bores"] = iso_parts.bore_profile(g)
+            for piece in g["g"].get("pieces", []):
+                if piece.get("dn") and piece["dn"] != iso_parts.piece_bore(self, g, piece):
+                    raise ValueError(f"leg {g['a']}-{g['b']}: cut {piece['no']} DN{piece['dn']} disagrees with route bore")
             self.stations(g)
+            self.model_offsets(g)
         self.uncut = []                                      # legs whose pipe lengths cannot be worked out
-        if data.get("elbow"):
+        if data.get("elbow") or data.get("specification") or "piece_label" in data:
             self.cut_pipe()
+        for g in self.legs:
+            if "support_span" in g["g"]:
+                g["support_span"] = self.support_span(g)
 
-    def takeout(self, n):
+    def model_offsets(self, g):
+        def vector(v):
+            if not isinstance(v, list) or len(v) != 3 or any(type(x) not in (int, float) or not math.isfinite(x) for x in v):
+                raise ValueError("model offset must be three finite numbers in mm")
+            return np.array(v, float)
+        g["shift"] = vector(g["g"].get("origin_offset", [0, 0, 0]))
+        g["offsets"] = []
+        for it in g["items"]:
+            if "offset_xyz" in it:
+                delta = vector(it["offset_xyz"])
+                a, b = it["s"]
+                axis = self.pts[g["b"]] - self.pts[g["a"]]
+                if it["type"] != "reducer" or not it.get("ecc") or b <= a or abs(delta.dot(unit(axis))) > .002:
+                    raise ValueError("offset_xyz requires an eccentric reducer and a transverse offset")
+                g["offsets"].append((a, b, delta))
+        for node, station in ((g["a"], 0.), (g["b"], g["L"])):
+            point = self.pts[node] + model_offset(g, station)
+            if np.linalg.norm(self.model_nodes.setdefault(node, point) - point) > .002:
+                raise ValueError(f"{node}: model offsets disagree at connected legs")
+
+    def model_point(self, g, station):
+        a, b = self.pts[g["a"]], self.pts[g["b"]]
+        return a + (b - a) * (station / g["L"]) + model_offset(g, station)
+
+    def name_supports(self):
+        """Assign stable axis tags before partitioning, including undimensioned supports."""
+        used = set()
+        for _, it in self.supports:
+            if "support_id" in it:
+                tag = it["support_id"]
+                if not isinstance(tag, str) or not tag.strip() or tag.strip() != tag or tag in used:
+                    raise ValueError("support_id must be a unique nonempty string without outer spaces")
+                used.add(tag)
+        prefix = "ОП" if self.d.get("lang") == "ru" else "SP"
+        number = 1
+        for _, it in self.supports:
+            if "support_id" not in it:
+                while f"{prefix}-{number:02}" in used:
+                    number += 1
+                it["support_id"] = f"{prefix}-{number:02}"
+                number += 1
+        for g in self.legs:
+            if any(it["type"] == "support" for it in g["items"]):
+                # Freeze tags before stations() adds drawing-only fields to the item copies.
+                g["g"] = dict(g["g"], items=[dict(it) for it in g["items"]])
+
+    def support_span(self, g):
+        """Two local stations in the original leg direction, independent of paper scale."""
+        limits = g["g"]["support_span"]
+        if not isinstance(limits, list) or len(limits) != 2:
+            raise ValueError("support_span needs two bounds")
+        axes = [it["at"] for it in g["items"] if it["type"] == "support" and it.get("dim", True)]
+        bounds = []
+        for index, limit in enumerate(limits):
+            node = g[("a", "b")[index]]
+            if limit in ("node", "transition"):
+                if limit == "transition" and self.ends.get(node, {}).get("type") != "cont":
+                    raise ValueError(f"support_span: {node} is not a continuation")
+                station = g["L"] if index else 0.
+            elif limit == "face":
+                size = self.takeout(node, g)
+                if not size:
+                    raise ValueError(f"support_span: unknown fitting face at {node}")
+                station = g["L"] - size if index else size
+            elif limit in ("weld", "valve_center", "flange_face"):
+                joints = []
+                if limit == "valve_center":
+                    joints = [it["at"] for it in g["items"] if it["type"] == "valve"]
+                elif limit == "flange_face":
+                    joints = [it["s"][int(it.get("face", "b") == "b")] for it in g["items"]
+                              if it["type"] == "flange" and it.get("len")]
+                else:
+                    for leg, s in self.weld_stations():
+                        if leg is not g:
+                            continue
+                        if isinstance(s, str):
+                            size = self.takeout(g[s], g)
+                            if not size:
+                                continue
+                            s = size if s == "a" else g["L"] - size
+                        joints.append(s)
+                candidates = [s for s in joints if axes and (s > max(axes) if index else s < min(axes))]
+                if not candidates:
+                    raise ValueError(f"support_span: no bounding {limit} towards {node}")
+                station = min(candidates) if index else max(candidates)
+            elif type(limit) in (int, float):
+                station = limit
+            else:
+                raise ValueError("support_span needs node, transition, face, weld, valve_center, flange_face or a distance in mm")
+            bounds.append(station)
+        lo, hi = bounds
+        if not 0 <= lo < hi <= g["L"] + 1e-6 or any(not lo < x < hi for x in axes):
+            raise ValueError("support_span must enclose all dimensioned supports on this leg")
+        return bounds
+
+    def takeout(self, n, leg=None):
         """What the elbow or tee at a node takes from every leg, mm. None: not given in the source."""
+        if leg is not None and n in leg["g"].get("takeouts", {}):
+            return leg["g"]["takeouts"][n]
         own = self.d.get("nodes", {}).get(n, {}).get("size")
         if self.corner(n):
             (g, e), (h, f) = self.at[n]
@@ -203,11 +363,11 @@ class Iso:
             if "pieces" in g["g"]:
                 continue
             G = g["g"] = {**g["g"], "welds": list(g["g"].get("welds", [])), "pieces": []}
-            a, b = self.takeout(g["a"]), self.takeout(g["b"])
+            a, b = self.takeout(g["a"], g), self.takeout(g["b"], g)
             if G.get("approx") or a is None or b is None:
                 self.uncut.append(g)
                 continue
-            parts = [it for it in g["items"] if it["type"] in ("valve", "reducer", "flange", "bellows", "box")]
+            parts = [it for it in g["items"] if not it.get("overlay") and it["type"] in ("valve", "reducer", "flange", "bellows", "box")]
             def end(n, s):
                 capped = self.ends.get(n, {}).get("type") == "cap" or any(it["type"] == "cap" and abs(it["at"] - s) < 2 for it in g["items"])
                 return "tee" if len(self.at[n]) > 2 else "cap" if capped else ""
@@ -220,7 +380,7 @@ class Iso:
                 for kind, s in ((t, x), (t2, y)):            # valves draw their own welds, elbows too
                     if kind in ("tee", "flange", "reducer", "cap") and all(abs(w - s) > 2 for w in G["welds"]):
                         G["welds"].append(s)
-                if it.get("approx") or it2.get("approx"):
+                if any(part and (part.get("approx") or not part.get("len")) for part in (it, it2)):
                     self.uncut.append(g)
                     continue
                 s = [x, *sorted(joints), y]
@@ -240,12 +400,40 @@ class Iso:
             nxt = [(g, e) for g, e in self.at[n] if g["i"] not in seen]
             if not nxt:
                 continue
-            last = out[-1][0]["u"] if out else V(0, 0)
-            g, e = max(nxt, key=lambda t: abs(t[0]["u"].dot(last)))
+            last = unit(out[-1][0]["v"]) if out else V(0, 0, 0)
+            g, e = max(nxt, key=lambda t: abs(unit(t[0]["v"]).dot(last)))
             seen.add(g["i"])
             out.append((g, n))
             todo += [n, g["b"] if e == 0 else g["a"]]
         return out
+
+    def weld_stations(self):
+        """Shared weld order in model space. Elbow ends stay identifiable without a known radius."""
+        for g, start in self.route():
+            stations = iso_parts.valve_welds(g)
+            for s in g["g"].get("welds", []):
+                if all(abs(t - s) >= 2 for t in stations):
+                    stations.append(s)
+            ends = [e for e in ("a", "b") if self.corner(g[e]) and g[e] not in g["g"].get("bare", [])]
+            order = (["a"] if "a" in ends else []) + sorted(stations) + (["b"] if "b" in ends else [])
+            for station in (order if start == g["a"] else reversed(order)):
+                yield g, station
+
+    def named_welds(self):
+        names = self.d.get("weld_names", [])
+        prefix = self.d.get("weld_prefix", self.words["weld"])
+        for i, (g, station) in enumerate(self.weld_stations()):
+            name = str(names[i]) if i < len(names) else f"{prefix}{self.d.get('weld_from', 1) + i}"
+            yield name, g, station
+
+    def weld_list(self):
+        for name, g, station in self.named_welds():
+            distance = None
+            if not isinstance(station, str):
+                rough = g["g"].get("approx") or any(min(abs(station - q) for q in it["s"]) < 2
+                                                    for it in g["items"] if it.get("approx"))
+                distance = ("~" if rough else "") + str(math.floor(station + .5))
+            yield name, g["a"], g["b"], distance
 
     def corner(self, n):
         """Two legs meeting at an angle: an elbow."""
@@ -256,10 +444,16 @@ class Iso:
         w = h["u"] if f == 0 else -h["u"]
         return abs(u.dot(w)) < 0.999
 
+    def dimension_node(self, n):
+        if self.detail == "overall" or (not self.corner(n) and len(self.at[n]) <= 2):
+            return False
+        key = "elbows" if self.corner(n) else "tees"
+        enabled = self.dimensions.get(key, self.detail == "all")
+        return self.d.get("nodes", {}).get(n, {}).get("dim", enabled)
+
     def stations(self, g):
         """Breakpoints of a leg: model distance, minimal paper distance between neighbours, dimension stops."""
         L = g["L"]
-        s = [(0.0, "node")]
         spans = []
         for it in g["items"]:
             ln = float(it.get("len", 0))
@@ -273,16 +467,130 @@ class Iso:
         blocks.append(("node", L, L, ELBOW if self.corner(g["b"]) else 0.0, None))
         g["blocks"] = blocks
         stops = {0.0, L}
-        for it in spans:
-            if it.get("dim", it["type"] in ("valve", "reducer", "support", "olet", "orifice", "bellows", "box")):
-                stops |= {it["at"]} if it["type"] in ("support", "olet", "orifice") else set(it["s"])
+        g["faces"] = {}
+        g["detailed"] = self.detail in ("all", "composite")
+        if self.detail != "overall" and g["g"].get("dim") is not False:
+            for end in ("a", "b"):
+                n = g[end]
+                if self.dimension_node(n):
+                    size = self.takeout(n, g)
+                    if size and 0 < size < L:
+                        face = size if end == "a" else L - size
+                        g["faces"][end] = face
+                        stops.add(face)
+            assemblies = []
+            for it in spans:
+                t = it["type"]
+                if t in ("mark", "weld", "support"):
+                    continue
+                if t == "valve" and self.dimensions.get("valves") == "center" and "dim" not in it:
+                    stops.add(it["at"])
+                    continue
+                if t == "flange" and self.dimensions.get("flanges") == "face" and "dim" not in it:
+                    if not it.get("len"):
+                        raise ValueError("flange face dimensions require a known flange length")
+                    stops.add(it["s"][int(it.get("face", "b") == "b")])
+                    continue
+                if (self.detail == "composite" and t not in ("olet", "orifice") and it.get("len")
+                        and not it.get("overlay") and it.get("dim", True)):
+                    left, right = it["s"]
+                    if assemblies and abs(left - assemblies[-1][1]) < 1e-6:
+                        assemblies[-1][1] = right
+                    else:
+                        assemblies.append([left, right])
+                    if it.get("dim") is True:
+                        stops.update(it["s"])
+                    continue
+                show = self.detail == "all" or t in ("valve", "reducer", "olet", "orifice", "bellows", "box")
+                if it.get("dim", show):
+                    point = t in ("olet", "orifice") and not (self.detail == "all" and it.get("len"))
+                    stops |= {it["at"]} if point else set(it["s"])
+            for left, right in assemblies:
+                stops.update((left, right))
         out = []
         for t in sorted(stops):
-            if not out or t - out[-1] > 3:
+            if not out or t - out[-1] > (1e-6 if self.detail in ("all", "composite") or g["faces"] else 3):
                 out.append(t)
             elif t == L:
                 out[-1] = L
         g["stops"] = out
+        g["rounding"] = self.rounding
+        g["supports"] = [it for it in spans if it["type"] == "support" and it.get("dim", True)
+                         and self.support_mode != "none" and self.detail != "overall" and g["g"].get("dim", True)]
+
+    def support_runs(self):
+        """Follow a straight 3D axis across tees. The first listed leg sets the positive sense."""
+        if not any(g["supports"] for g in self.legs):
+            return
+        # Use model vectors here. The paper projection hides small changes of slope.
+        axes = [unit(self.pts[g["b"]] - self.pts[g["a"]]) for g in self.legs]
+
+        def continuation(g, end):
+            if "support_span" in g:
+                return None
+            n = g["b" if end else "a"]
+            v = axes[g["i"]] * (1 if end else -1)
+            hits = [(h, e) for h, e in self.at[n] if h is not g and "support_span" not in h and h["g"].get("dim", True)
+                    and v.dot(axes[h["i"]]) * (-1 if e else 1) > 1 - 1e-9]
+            return hits[0] if len(hits) == 1 else None
+
+        seen = set()
+        for first in self.legs:
+            if first["i"] in seen or not first["g"].get("dim", True):
+                continue
+            seen.add(first["i"])
+            run = [(first, 0)]
+            for side in (0, 1):
+                g, end = first, side
+                while (hit := continuation(g, end)) is not None:
+                    h, e = hit
+                    if h["i"] in seen:
+                        break
+                    seen.add(h["i"])
+                    if side:
+                        run.append((h, e))
+                    else:
+                        run.insert(0, (h, 1 - e))
+                    g, end = h, 1 - e
+            if any(g["supports"] for g, _ in run):
+                yield run
+
+    def support_closure(self, run):
+        """Keep the last interval when the source dimensions follow all support axes."""
+        if self.support_mode != "chain" or len(run) != 1:
+            return None
+        g = run[0][0]
+        if "support_span" in g:
+            lo, hi = g["support_span"]
+            return [lo] + [it["at"] for it in g["supports"]] + [hi]
+        read = g["g"].get("read", [])
+        stops = [0.0] + [it["at"] for it in g["supports"]] + [g["L"]]
+        if (len(read) == len(stops) - 1 and all(b - a >= 1e-6 for a, b in zip(stops, stops[1:]))
+                and np.allclose(np.cumsum(read), stops[1:], rtol=0, atol=1e-6)):
+            return stops
+        return None
+
+    def rounding_differences(self):
+        """Compare displayed totals with complete chains, never sum baseline offsets."""
+        if not self.rounding:
+            return
+        chains = [g["stops"] for g in self.legs if len(g["stops"]) > 2]
+        chains.extend(self.support_closure(run) for run in self.support_runs())
+        for stops in chains:
+            if stops:
+                total = round_length(stops[-1] - stops[0], self.rounding)[0]
+                parts = sum(round_length(b - a, self.rounding, a - stops[0])[0] for a, b in zip(stops, stops[1:]))
+                if parts != total:
+                    yield parts, total
+
+    @staticmethod
+    def dim_label(g, a, b):
+        near = any(abs(t - s) < 1 for it in g["items"] if it.get("approx") for t in (*it["s"], it["at"]) for s in (a, b) if 0 < s < g["L"])
+        return dimension_label(b - a, g.get("rounding"), g.get("detailed") or g.get("faces"), g["g"].get("approx") or near, start=a)
+
+    @staticmethod
+    def dim_text(g, a, b):
+        return Iso.dim_label(g, a, b)[0]
 
     def paper_map(self, g, k):
         """Model distance -> paper distance along the leg: fixed sizes for symbols, k*sqrt(len) for pipe."""
@@ -304,9 +612,24 @@ class Iso:
         xs, ys = np.array(xs), np.array(ys)
         keep = np.concatenate([[True], np.diff(xs) > 1e-6])
         xs, ys = xs[keep], ys[keep]
-        # every dimension needs room for its value between the arrows
-        for a, b in zip(g["stops"], g["stops"][1:]):
-            need = tw(f"~{b - a:.0f}", H_DIM) + 2 * ARROW + 2 * GAP + 1.0
+        # Insert fitting faces before stretching short dimension intervals.
+        layout_stops = sorted(set(g["stops"]) | {it["at"] for it in g["supports"]})
+        if g["supports"] and "support_span" in g:
+            layout_stops = sorted(set(layout_stops).union(g["support_span"]))
+        if g["faces"] or g["supports"] or self.dimensions.get("valves") == "center":
+            stations = np.union1d(xs, layout_stops)
+            xs, ys = stations, np.interp(stations, xs, ys)
+        # Inline values need room between the arrows. Above-line values can span the arrows.
+        for a, b in zip(layout_stops, layout_stops[1:]):
+            if g["supports"] or self.rounding:
+                label, _ = dimension_label(b - a, self.rounding, precise=True, approx=True)
+                width = tw(label, H_DIM) + 2 * GAP + 1
+                need = max(width, 2 * ARROW + 2) if self.above else width + 2 * ARROW
+            elif self.above or g["detailed"] or g["faces"]:
+                width = tw(self.dim_text(g, a, b), H_DIM) + 2 * GAP + 1
+                need = max(width, 2 * ARROW + 2) if self.above else width + 2 * ARROW
+            else:
+                need = tw(f"~{b - a:.0f}", H_DIM) + 2 * ARROW + 2 * GAP + 1.0
             pa, pb = np.interp([a, b], xs, ys)
             if pb - pa < need:
                 m = (xs >= b - 1e-6)
@@ -314,6 +637,17 @@ class Iso:
                 scale = need / max(pb - pa, 1e-6)
                 ys[inside] = pa + (ys[inside] - pa) * scale
                 ys[m] += need - (pb - pa)
+        # A centre reference must still hit the stem after stretching either side for text.
+        for it in g["items"]:
+            if it["type"] != "valve" or not it.get("len") or it["at"] not in layout_stops:
+                continue
+            a, b = it["s"]
+            left, mid, right = np.interp([a, it["at"], b], xs, ys)
+            extra = (mid - left) - (right - mid)
+            if extra > 0:
+                ys[xs >= b - 1e-6] += extra
+            else:
+                ys[xs >= it["at"] - 1e-6] -= extra
         return xs, ys
 
     def layout(self, k):
@@ -397,11 +731,39 @@ def seg_gap(a, b, c, d):
 
 # ---------------------------------------------------------------- sheet
 
+def crossing_points(lines, pipes):
+    """Unique transverse intersections on paper, excluding tips and shared endpoints."""
+    hits = set()
+    for a, b in lines:
+        u = b - a
+        for c, d in pipes:
+            v, w = d - c, c - a
+            det = u[0] * v[1] - u[1] * v[0]
+            if abs(det) < 1e-8:
+                continue
+            s = (w[0] * v[1] - w[1] * v[0]) / det
+            t = (w[0] * u[1] - w[1] * u[0]) / det
+            if 1e-7 < s < 1 - 1e-7 and 1e-7 < t < 1 - 1e-7:
+                # Adjacent dimensions share an extension. Count that location once.
+                hits.add(tuple(round(float(x), 3) for x in a + s * u))
+    return sorted(hits)
+
+
 class Sheet:
     def __init__(self, iso, size=(420, 297), margin=10):
         self.iso, self._size = iso, size
         W, H = size
         self.area = (margin + 3, margin + 3, W - margin - 3, H - margin - 3)
+        self.spec = bool(iso.d.get("specification"))
+        self.symbol = "ISO_SYMBOL"
+        self.piece_label = iso.d.get("piece_label", "length")
+        self.cut_rows = iso_parts.cuts(iso) if self.piece_label == "number" else []
+        self.table_top = H - 16
+        if self.spec or self.cut_rows:
+            self.table_width = 112
+            self.area = (*self.area[:2], W - margin - self.table_width - 12, self.area[3])
+            if self.area[2] - self.area[0] <= 2 * iso.d.get("side", 52) + 30:
+                raise SystemExit("Not enough room for the specification. Use a wider sheet.")
         self.paper = Paper(self.area)
         self.ink = []                                        # (function, args) drawn once all is placed
         self.doc = doc = ezdxf.new("R2018", setup=True)
@@ -410,9 +772,16 @@ class Sheet:
         for name, lw in (("ISO_PIPE", LW_PIPE), ("ISO_SYMBOL", LW_SYM), ("ISO_DIM", LW_THIN), ("ISO_LABEL", LW_THIN),
                          ("ISO_WELD", LW_THIN), ("ISO_TEXT", LW_BOX), ("ISO_FRAME", LW_BOX)):
             doc.layers.add(name, lineweight=lw)
+        if self.spec:
+            doc.layers.add("ISO_SPEC", lineweight=LW_THIN)
+            for group in iso_parts.GROUPS:
+                if group != "PIPE":
+                    doc.layers.add("ISO_" + group, lineweight=LW_SYM)
+        if self.cut_rows:
+            doc.layers.add("ISO_CUTS", lineweight=LW_THIN)
         self.msp = doc.modelspace()
-        self.blk = None
         self.labels = []
+        self.pipe_lines, self.extensions, self.leaders = [], [], []
 
     # -- primitives
     def line(self, a, b, layer, lw=None, lt=None, to=None):
@@ -421,7 +790,7 @@ class Sheet:
             at["lineweight"] = lw
         if lt:
             at["linetype"], at["ltscale"] = lt, 2.5
-        (to or self.msp).add_line(tuple(a), tuple(b), dxfattribs=at)
+        (self.msp if to is None else to).add_line(tuple(a), tuple(b), dxfattribs=at)
 
     def poly(self, pts, layer, close=True, fill=False, lw=None):
         at = {"layer": layer, **({"lineweight": lw} if lw else {})}
@@ -436,11 +805,12 @@ class Sheet:
 
     def arrow(self, tip, u, layer, L=ARROW, w=0.42, to=None):
         n = V(-u[1], u[0]) * w
-        (to or self.msp).add_solid([tuple(tip), tuple(tip - u * L + n), tuple(tip - u * L - n)], dxfattribs={"layer": layer})
+        (self.msp if to is None else to).add_solid([tuple(tip), tuple(tip - u * L + n), tuple(tip - u * L - n)], dxfattribs={"layer": layer})
 
     def text(self, c, s, h, layer="ISO_TEXT", rot=0.0, obl=0.0, align="MIDDLE_CENTER", to=None):
-        t = (to or self.msp).add_text(s, height=h, rotation=rot, dxfattribs={"layer": layer, "style": "ISO", "oblique": obl})
+        t = (self.msp if to is None else to).add_text(s, height=h, rotation=rot, dxfattribs={"layer": layer, "style": "ISO", "oblique": obl})
         t.set_placement(tuple(c), align=TextEntityAlignment[align])
+        return t
 
     # -- pipe and symbols
     def place(self):
@@ -468,7 +838,7 @@ class Sheet:
     def draw_pipe(self):
         """Pipe line work: every stretch between symbols, corners square, weld dots at the ends."""
         iso = self.iso
-        self.weld_dots = []
+        self.weld_dots = {}
         for g in iso.legs:
             own = f"leg{g['i']}"
             cuts = [(it["s"], it) for it in g["items"] if it["type"] in ("valve", "reducer", "flange", "bellows", "box")]
@@ -477,17 +847,50 @@ class Sheet:
                 pa, pb = self.P(g, t), self.P(g, a)
                 if np.linalg.norm(pb - pa) > 0.05:
                     for qa, qb in self.broken(g, pa, pb):
-                        self.line(qa, qb, "ISO_PIPE")
+                        self.pipe_span(g, qa, qb)
                     self.paper.add(own, "pipe", seg_poly(pa, pb, 0.5))
                     self.cover(g, pa, pb)
                 t = b
             for it in g["items"]:
+                if self.spec:
+                    self.symbol = iso_parts.layer(it["type"])
                 getattr(self, "s_" + it["type"])(g, it, self.P(g, it["at"]), g["u"], self.cross(g))
+            self.symbol = "ISO_SYMBOL"
         for g in iso.legs:
             for end, s in (("a", 0), ("b", 1)):
                 if iso.corner(g[end]) and g[end] not in g["g"].get("bare", []):
                     c = self.pos[g[end]] + g["u"] * ELBOW * (1 if s == 0 else -1)
-                    self.weld_at(c, g)
+                    if end in g["faces"]:
+                        c = self.P(g, g["faces"][end])
+                    self.weld_at(c, g, end)
+
+    def pipe_span(self, g, a, b):
+        """Keep elbows and tee arms on the fitting layer, including around crossing gaps."""
+        self.pipe_lines.append((a, b))
+        if not self.spec:
+            self.line(a, b, "ISO_PIPE")
+            return
+
+        def reach(n, s, sign):
+            end = "a" if sign > 0 else "b"
+            if end in g["faces"]:
+                return np.linalg.norm(self.P(g, g["faces"][end]) - self.pos[n])
+            if self.iso.corner(n):
+                return ELBOW
+            if len(self.iso.at[n]) > 2:
+                size = self.iso.takeout(n, g)
+                return np.linalg.norm(self.P(g, s + sign * size) - self.pos[n]) if size else ELBOW
+            return 0
+
+        u, start = g["u"], self.pos[g["a"]]
+        left = reach(g["a"], 0, 1)
+        right = (self.pos[g["b"]] - start).dot(u) - reach(g["b"], g["L"], -1)
+        lo, hi = (a - start).dot(u), (b - start).dot(u)
+        stops = [lo] + sorted(v for v in (left, right) if lo < v < hi) + [hi]
+        for x, y in zip(stops, stops[1:]):
+            if y - x > 1e-6:
+                ly = "ISO_FITTINGS" if x < left or y > right else "ISO_PIPE"
+                self.line(start + x * u, start + y * u, ly, LW_PIPE)
 
     def broken(self, g, pa, pb, gap=2.4):
         """A pipe that passes behind another one is interrupted there."""
@@ -526,27 +929,27 @@ class Sheet:
                 self.line(a, b, "ISO_LABEL", lt=lt)
                 self.paper.add(f"leg{g['i']}", "pipe", seg_poly(a, b, 0.15))
 
-    def weld_at(self, c, g, s=None):
-        """s: distance from the start of the leg, None at an elbow (its size is not in the drawing)."""
+    def weld_at(self, c, g, s):
+        """Key each dot by leg and model station or elbow end."""
         self.dot(c, 0.62, "ISO_WELD")
         self.paper.add("weld", "dot", box_poly(c, 1.3, 1.3))
-        self.weld_dots.append((c, g, s))
+        self.weld_dots[g["i"], s] = c
 
     def plate(self, c, u, x, t=FLANGE_W, h=FLANGE_H):
         q = [c - u * t / 2 - x * h, c + u * t / 2 - x * h, c + u * t / 2 + x * h, c - u * t / 2 + x * h]
-        self.poly(q, "ISO_SYMBOL")
+        self.poly(q, self.symbol)
         self.sym("sym", q)
 
     def s_valve(self, g, it, c, u, x):
         """Flanged / welded valve between its two faces: [flange][body][flange], stem towards the operator."""
         a, b = self.P(g, it["s"][0]), self.P(g, it["s"][1])
-        ends = it.get("ends", "flanged")
-        pad = {"flanged": 1.0, "sw": 0.9}.get(ends, 0.0)
-        for f, t in ((a, it["s"][0]), (b, it["s"][1])):
+        pair = iso_parts.valve_ends(it)
+        pad = max({"flanged": 1.0, "sw": 0.9, "threaded": 0.9}.get(e, 0.0) for e in pair)
+        for f, t, ends in zip((a, b), it["s"], pair):
             if ends == "flanged":
-                self.line(f - x * FLANGE_H, f + x * FLANGE_H, "ISO_SYMBOL")
-            elif ends == "sw":
-                self.line(f - x * 1.5, f + x * 1.5, "ISO_SYMBOL")
+                self.line(f - x * FLANGE_H, f + x * FLANGE_H, self.symbol)
+            elif ends in ("sw", "threaded"):
+                self.line(f - x * 1.5, f + x * 1.5, self.symbol)
             else:
                 self.weld_at(f, g, t)
         fa, fb = a + u * pad, b - u * pad
@@ -555,45 +958,45 @@ class Sheet:
         k = it.get("kind", "gate")
         mid = (fa + fb) / 2
         if k == "butterfly":
-            self.line(A[0], A[1], "ISO_SYMBOL"); self.line(B[0], B[1], "ISO_SYMBOL")
-            self.line(A[0], B[1], "ISO_SYMBOL"); self.dot(mid, 0.7, "ISO_SYMBOL")
+            self.line(A[0], A[1], self.symbol); self.line(B[0], B[1], self.symbol)
+            self.line(A[0], B[1], self.symbol); self.dot(mid, 0.7, self.symbol)
         elif k == "check":
-            self.poly([A[0], A[1], mid], "ISO_SYMBOL", fill=True)       # the filled half is the inlet side
-            self.poly([B[0], B[1], mid], "ISO_SYMBOL")
+            self.poly([A[0], A[1], mid], self.symbol, fill=True)       # the filled half is the inlet side
+            self.poly([B[0], B[1], mid], self.symbol)
         else:
             for T in (A, B):
                 if k == "ball":
-                    self.poly([mid + unit(T[0] - mid) * 1.45, T[0], T[1], mid + unit(T[1] - mid) * 1.45], "ISO_SYMBOL", close=False)
+                    self.poly([mid + unit(T[0] - mid) * 1.45, T[0], T[1], mid + unit(T[1] - mid) * 1.45], self.symbol, close=False)
                 else:
-                    self.poly([T[0], T[1], mid], "ISO_SYMBOL")
+                    self.poly([T[0], T[1], mid], self.symbol)
             if k == "plug":
-                self.poly(box_poly(mid, 2.4, 2.4), "ISO_SYMBOL", fill=True)
+                self.poly(box_poly(mid, 2.4, 2.4), self.symbol, fill=True)
             if k == "3way":
-                self.poly([mid, mid - V(0, 5.4) - u * 2.4, mid - V(0, 5.4) + u * 2.4], "ISO_SYMBOL")
+                self.poly([mid, mid - V(0, 5.4) - u * 2.4, mid - V(0, 5.4) + u * 2.4], self.symbol)
                 self.sym("sym", [mid, mid - V(0, 5.4) - u * 2.4, mid - V(0, 5.4) + u * 2.4])
             if k == "globe":
-                self.dot(mid, 1.0, "ISO_SYMBOL")
+                self.dot(mid, 1.0, self.symbol)
             if k == "ball":
-                self.msp.add_circle(tuple(mid), 1.45, dxfattribs={"layer": "ISO_SYMBOL"})
+                self.msp.add_circle(tuple(mid), 1.45, dxfattribs={"layer": self.symbol})
         self.sym("sym", [A[0], B[0], B[1], A[1]])
         o = it.get("operator", "U" if 2 not in g["axes"] else "E")
         if k != "check" and o:
             up = unit(sum(GO[o][n] * self.iso.ax[n] for n in range(3)))
             bar = self.iso.ax[1] if abs(u.dot(self.iso.ax[1])) < 0.9 else self.iso.ax[0]
             top = mid + up * 6.2
-            self.line(mid + up * (1.45 if k == "ball" else 0), top, "ISO_SYMBOL", LW_BOX)
+            self.line(mid + up * (1.45 if k == "ball" else 0), top, self.symbol, LW_BOX)
             if it.get("drive") == "relief":
                 for q in (3.2, 4.2, 5.2):
-                    self.line(mid + up * q - u * 1.3, mid + up * (q + .8) + u * 1.3, "ISO_SYMBOL", LW_BOX)
+                    self.line(mid + up * q - u * 1.3, mid + up * (q + .8) + u * 1.3, self.symbol, LW_BOX)
             elif k == "needle":
                 q = [mid + up * 4.6, top + up * 1.2 - bar * 1.7, top + up * 1.2 + bar * 1.7]
-                self.poly(q, "ISO_SYMBOL")
+                self.poly(q, self.symbol)
                 self.sym("sym", q)
             elif it.get("drive") == "actuator":
-                self.msp.add_circle(tuple(mid + up * 7.4), 2.0, dxfattribs={"layer": "ISO_SYMBOL", "lineweight": LW_BOX})
+                self.msp.add_circle(tuple(mid + up * 7.4), 2.0, dxfattribs={"layer": self.symbol, "lineweight": LW_BOX})
                 self.sym("sym", box_poly(mid + up * 7.4, 4, 4))
             else:
-                self.line(top - bar * 2.4, top + bar * 2.4, "ISO_SYMBOL")
+                self.line(top - bar * 2.4, top + bar * 2.4, self.symbol)
                 self.sym("sym", seg_poly(top - bar * 2.4, top + bar * 2.4, 0.4))
             self.sym("sym", seg_poly(mid, top, 0.4))
 
@@ -605,16 +1008,18 @@ class Sheet:
         n = u * side
         pl = face - n * (FLANGE_W / 2 + it.get("gap", 0.0))
         self.plate(pl, u, x)
+        if np.linalg.norm(neck - pl) > .05:
+            self.paper.add("sym", "pipe", seg_poly(neck, pl, .5))
         if it.get("neck", True) and np.linalg.norm(neck - pl) > FLANGE_W:
             r = pl - n * FLANGE_W / 2
             if np.linalg.norm(neck - r) > 3.2:
-                self.line(neck, r - n * 3.2, "ISO_PIPE")
+                self.line(neck, r - n * 3.2, self.symbol if self.spec else "ISO_PIPE", LW_PIPE)
                 neck = r - n * 3.2
             q = [r - x * 1.7, neck, r + x * 1.7]
-            self.poly(q, "ISO_SYMBOL", close=False)
+            self.poly(q, self.symbol, close=False)
             self.sym("sym", q)
         else:
-            self.line(neck, pl - n * FLANGE_W / 2, "ISO_PIPE")
+            self.line(neck, pl - n * FLANGE_W / 2, self.symbol if self.spec else "ISO_PIPE", LW_PIPE)
 
     def s_reducer(self, g, it, c, u, x):
         a, b = self.P(g, it["s"][0]), self.P(g, it["s"][1])
@@ -623,7 +1028,7 @@ class Sheet:
         flat = {"bottom": -1, "top": 1}.get(it.get("flat"), 0) if it.get("ecc") else 0
         off = x * (H - h) * flat
         q = [big - x * H, big + x * H, small + off + x * h, small + off - x * h]
-        self.poly(q, "ISO_SYMBOL")
+        self.poly(q, self.symbol)
         self.sym("sym", q)
 
     def s_bellows(self, g, it, c, u, x):
@@ -631,53 +1036,59 @@ class Sheet:
         n, pts = 4, []
         for i in range(2 * n + 1):
             pts.append(a + (b - a) * i / (2 * n) + x * (2.8 if i % 2 else 1.6))
-        self.poly(pts, "ISO_SYMBOL", close=False)
-        self.poly([p - x * 2 * (p - a - (b - a) * ((p - a).dot(b - a) / (b - a).dot(b - a))).dot(x) for p in pts], "ISO_SYMBOL", close=False)
+        self.poly(pts, self.symbol, close=False)
+        self.poly([p - x * 2 * (p - a - (b - a) * ((p - a).dot(b - a) / (b - a).dot(b - a))).dot(x) for p in pts], self.symbol, close=False)
         self.sym("sym", [a - x * 2.8, b - x * 2.8, b + x * 2.8, a + x * 2.8])
 
     def s_box(self, g, it, c, u, x):
         """Any other in-line component: strainer, flow meter, coupling. Its label says what it is."""
         a, b = self.P(g, it["s"][0]), self.P(g, it["s"][1])
         q = [a - x * 2.6, b - x * 2.6, b + x * 2.6, a + x * 2.6]
-        self.poly(q, "ISO_SYMBOL")
-        self.line(q[0], q[2], "ISO_SYMBOL", LW_THIN)
+        self.poly(q, self.symbol)
+        self.line(q[0], q[2], self.symbol, LW_THIN)
         self.sym("sym", q)
 
     def s_orifice(self, g, it, c, u, x):
         self.plate(c, u, x, 0.7, 3.8)
-        self.line(c + x * 3.8, c + x * 6, "ISO_SYMBOL")
+        self.line(c + x * 3.8, c + x * 6, self.symbol)
 
     def s_cap(self, g, it, c, u, x):
         s = 1 if it["at"] > g["L"] / 2 else -1
-        self.msp.add_ellipse(tuple(c), tuple(x * 2.0), 0.7, dxfattribs={"layer": "ISO_SYMBOL"},
+        self.msp.add_ellipse(tuple(c), tuple(x * 2.0), 0.7, dxfattribs={"layer": self.symbol},
                              start_param=math.pi if s * (x[0] * u[1] - x[1] * u[0]) < 0 else 0,
                              end_param=2 * math.pi if s * (x[0] * u[1] - x[1] * u[0]) < 0 else math.pi)
-        self.line(c - x * 2, c + x * 2, "ISO_SYMBOL")
+        self.line(c - x * 2, c + x * 2, self.symbol)
         self.sym("sym", box_poly(c, 4, 4))
 
     def s_support(self, g, it, c, u, x):
         """Guide: a short bar on each side of the pipe; anchor: a cross; rest: a shoe under the pipe."""
         k = it.get("kind", "guide")
+        if k == "clamp":
+            # A band around the pipe, without assuming the restraint type.
+            band = [c + u * a + x * b for a, b in ((-.85, -2.6), (.85, -2.6), (.85, 2.6), (-.85, 2.6))]
+            self.poly(band, self.symbol)
+            self.sym("sym", band)
+            return
         if k == "anchor":
             for s in (1, -1):
-                self.line(c - unit(u + x * s) * 2.6, c + unit(u + x * s) * 2.6, "ISO_SYMBOL")
+                self.line(c - unit(u + x * s) * 2.6, c + unit(u + x * s) * 2.6, self.symbol)
             self.sym("sym", box_poly(c, 4, 4))
             return
         sides = (1, -1) if k == "guide" else (-1,)
         for s in sides:
             m = c + x * 1.9 * s
-            self.line(m - u * 2.6, m + u * 2.6, "ISO_SYMBOL")
+            self.line(m - u * 2.6, m + u * 2.6, self.symbol)
             self.sym("sym", seg_poly(m - u * 2.6, m + u * 2.6, 0.3))
-        if k == "rest":
+        if k in ("rest", "bearing"):
             m = c - x * 3.1
-            self.line(m - u * 3.4, m + u * 3.4, "ISO_SYMBOL", 50)
+            self.line(m - u * 3.4, m + u * 3.4, self.symbol, 50)
 
     def s_olet(self, g, it, c, u, x):
         """Branch boss with a dashed stub of the other line."""
         d = V(*GO[it.get("go", "U")])
         b = unit(sum(d[n] * self.iso.ax[n] for n in range(3)))
         q = [c - u * 1.9 + b * .4, c + u * 1.9 + b * .4, c + u * .9 + b * 3, c - u * .9 + b * 3]
-        self.poly(q, "ISO_SYMBOL")
+        self.poly(q, self.symbol)
         self.sym("sym", q)
         tip = c + b * 13
         self.line(c + b * 3, tip, "ISO_PIPE", LW_SYM, "DASHED")
@@ -708,7 +1119,10 @@ class Sheet:
                 self.paper.add("sym", "pipe", seg_poly(p, p + u * 7, 0.4))
                 self.squiggle(p + u * 8, u, self.cross(g))
             elif e["type"] == "cap":
+                if self.spec:
+                    self.symbol = "ISO_FITTINGS"
                 self.s_cap(g, {"at": g["L"] * s}, p, g["u"], self.cross(g))
+                self.symbol = "ISO_SYMBOL"
 
     def flow(self):
         """One solid arrow on the longest free pipe stretch of every leg long enough."""
@@ -729,13 +1143,15 @@ class Sheet:
     # -- dimensions
     def dim_shapes(self, g, stops, e, off):
         """Shapes of one chain: extension lines, dimension lines, values (skewed into the pipe's plane)."""
-        u = g["u"]
-        q = [self.P(g, s) for s in stops]
+        points = [self.P(g, s) for s in stops]
+        texts = [self.iso.dim_label(g, a, b) for a, b in zip(stops, stops[1:])]
+        return self.dimension_row(g["u"], points, texts, e, off)
+
+    def dimension_row(self, u, q, texts, e, off):
         shapes, draw = [], []
         for p in q:
             shapes.append(("ext", seg_poly(p + e * 5.5, p + e * (off + 1.5), 0.15)))
-        for a, b, pa, pb in zip(stops, stops[1:], q, q[1:]):
-            txt = self.dim_text(g, a, b)
+        for pa, pb, (txt, changed) in zip(q, q[1:], texts):
             A, B = pa + e * off, pb + e * off
             m = (A + B) / 2
             r = u if (u[0] > 1e-6 or (abs(u[0]) <= 1e-6 and u[1] > 0)) else -u
@@ -743,18 +1159,20 @@ class Sheet:
             up = e if e.dot(n) > 0 else -e
             w, h = tw(txt, H_DIM), H_DIM
             obl = math.degrees(math.atan2(up.dot(r), up.dot(n)))
+            if self.iso.above:
+                m = m + up * (h / 2 + GAP) / max(up.dot(n), .5)
             t = np.array([m + r * sx * (w / 2 + .5) + up * sy * (h / 2 + .4) / max(up.dot(n), .5)
                           for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
             shapes.append(("text", t))
             half = w / 2 + GAP
-            shapes += [("dim", seg_poly(A, m - u * half, 0.3)), ("dim", seg_poly(m + u * half, B, 0.3))]
-            draw.append((pa, pb, A, B, m, r, obl, half, txt))
+            if self.iso.above:
+                shapes.append(("dim", seg_poly(A, B, 0.3)))
+            else:
+                shapes += [("dim", seg_poly(A, m - u * half, 0.3)), ("dim", seg_poly(m + u * half, B, 0.3))]
+            draw.append((pa, pb, A, B, m, r, obl, half, txt, changed))
         return shapes, draw
 
-    @staticmethod
-    def dim_text(g, a, b):
-        near = any(abs(t - s) < 1 for it in g["items"] if it.get("approx") for t in (*it["s"], it["at"]) for s in (a, b) if 0 < s < g["L"])
-        return ("~" if g["g"].get("approx") or near else "") + f"{b - a:.0f}"
+    dim_text = staticmethod(Iso.dim_text)
 
     def dim_dirs(self, g):
         out = []
@@ -801,12 +1219,76 @@ class Sheet:
             for d in dr:
                 self.draw_dim(e, *d)
 
-    def draw_dim(self, e, pa, pb, A, B, m, r, obl, half, txt):
-        """A real DIMENSION entity whose picture is ours: oblique extension lines, value set in the line."""
+        self.support_dimensions()
+
+    def support_dimensions(self):
+        """Dimension support axes independently of the fitting and overall chains."""
+        baseline = self.iso.support_mode == "baseline"
+        for run in self.iso.support_runs():
+            g0, reverse = run[0]
+            u = g0["u"] * (-1 if reverse else 1)
+            origin = self.pos[g0["b" if reverse else "a"]]
+            distance = 0.0
+            if "support_span" in g0:
+                lo, hi = g0["support_span"]
+                origin = self.P(g0, lo)
+                distance = -lo
+            last, last_at, uncertain = origin, 0.0, False
+            spans = []
+            for g, back in run:
+                uncertain |= bool(g["g"].get("approx"))
+                for it in (reversed(g["supports"]) if back else g["supports"]):
+                    at = distance + (g["L"] - it["at"] if back else it["at"])
+                    if at - last_at < 1e-6:
+                        continue
+                    p = self.P(g, it["at"])
+                    value = at if baseline else at - last_at
+                    label = dimension_label(value, self.iso.rounding, precise=True, approx=uncertain or it.get("approx"),
+                                            start=0 if baseline else last_at)
+                    spans.append((origin if baseline else last, p, label))
+                    last, last_at = p, at
+                    if not baseline:
+                        uncertain = bool(it.get("approx") or g["g"].get("approx"))
+                distance += g["L"]
+            if not spans:
+                continue
+            closure = self.iso.support_closure(run)
+            if closure:
+                label = dimension_label(closure[-1] - closure[-2], self.iso.rounding, precise=True, approx=uncertain,
+                                        start=last_at)
+                spans.append((last, self.P(g0, closure[-1]), label))
+            best = None
+            for e, _ in self.dim_dirs(g0):
+                for off in (11, 15, 19, 23, 27, 31, 36, 42, 49, 57):
+                    cost = off * 1.5
+                    if best and cost >= best[0]:
+                        continue
+                    shapes, draw = [], []
+                    for i, (a, b, text) in enumerate(spans):
+                        height = off + (i * DIM_STEP if baseline else 0)
+                        sh, dr = self.dimension_row(u, [a, b], [text], e, height)
+                        shapes.extend(sh)
+                        draw.extend(dr)
+                    cost += self.paper.cost(shapes)
+                    if best is None or cost < best[0]:
+                        best = cost, shapes, draw, e
+            _, shapes, draw, e = best
+            for kind, poly in shapes:
+                self.paper.add(f"support-dim{g0['i']}", kind, poly)
+            if "ISO_DIM_SUPPORT" not in self.doc.layers:
+                self.doc.layers.add("ISO_DIM_SUPPORT", lineweight=LW_THIN)
+            for args in draw:
+                self.draw_dim(e, *args, layer="ISO_DIM_SUPPORT")
+
+    def draw_dim(self, e, pa, pb, A, B, m, r, obl, half, txt, changed, layer="ISO_DIM"):
+        """A real DIMENSION entity whose picture is ours: oblique extension lines and the chosen text offset."""
         ang = math.degrees(math.atan2(r[1], r[0]))
         dim = self.msp.add_linear_dim(base=tuple(A), p1=tuple(pa), p2=tuple(pb), angle=ang, text=txt, dimstyle="EZDXF",
-                                      override={"dimtxsty": "ISO", "dimtxt": H_DIM, "dimasz": ARROW, "dimtad": 0},
-                                      dxfattribs={"layer": "ISO_DIM"})
+                                      override={"dimtxsty": "ISO", "dimtxt": H_DIM, "dimasz": ARROW, "dimtad": int(self.iso.above)},
+                                      dxfattribs={"layer": layer})
+        red = changed and self.iso.highlight
+        if red:
+            dim["dimclrt"] = 1
         dim.render()
         ent = dim.dimension
         ent.dxf.oblique_angle = math.degrees(math.atan2(e[1], e[0]))
@@ -815,18 +1297,25 @@ class Sheet:
         b.delete_all_entities()
         u = unit(B - A)
         for p, q in ((pa, A), (pb, B)):
-            self.line(p + e * 5.5, q + e * 1.5, "ISO_DIM", to=b)
-        self.line(A, m - u * half, "ISO_DIM", to=b)
-        self.line(m + u * half, B, "ISO_DIM", to=b)
-        self.arrow(A, -u, "ISO_DIM", to=b)
-        self.arrow(B, u, "ISO_DIM", to=b)
-        self.text(m, txt, H_DIM, "ISO_TEXT", ang, obl, to=b)
+            line = p + e * 5.5, q + e * 1.5
+            self.extensions.append(line)
+            self.line(*line, layer, to=b)
+        if self.iso.above:
+            self.line(A, B, layer, to=b)
+        else:
+            self.line(A, m - u * half, layer, to=b)
+            self.line(m + u * half, B, layer, to=b)
+        self.arrow(A, -u, layer, to=b)
+        self.arrow(B, u, layer, to=b)
+        text = self.text(m, txt, H_DIM, "ISO_TEXT" if layer == "ISO_DIM" else layer, ang, obl, to=b)
+        if red:
+            text.dxf.color = 1
 
     # -- labels
-    def label(self, p, lines, box=False, h=H_TXT, pr=5, near=False, tip=1.0, free=None):
+    def label(self, p, lines, box=False, h=H_TXT, pr=5, near=False, tip=1.0, free=None, layers=()):
         """Queue a leader label. lines: list of rows; a row is a string or [(text, boxed), ...]."""
         self.labels.append({"p": np.asarray(p, float), "rows": [r if isinstance(r, list) else [(r, box)] for r in lines],
-                            "h": h, "pr": pr, "near": near, "tip": tip, "free": free})
+                            "h": h, "pr": pr, "near": near, "tip": tip, "free": free, "layers": layers if self.spec else ()})
 
     def size(self, lb):
         h = lb["h"]
@@ -890,11 +1379,14 @@ class Sheet:
     def draw_label(self, lb):
         q, c, w, hh = lb["at"]
         h, (_, _, step) = lb["h"], self.size(lb)
+        layers = lb["layers"]
+        leader = layers[0] if layers else "ISO_LABEL"
         if not lb["near"]:
             v = unit(q - lb["p"])
             start = lb["p"] + v * lb["tip"]
-            self.line(start, q, "ISO_LABEL")
-            self.arrow(start, -v, "ISO_LABEL", 2.0, 0.36)
+            self.leaders.append((start, q))
+            self.line(start, q, leader, LW_THIN)
+            self.arrow(start, -v, leader, 2.0, 0.36)
         y = c[1] + step * (len(lb["rows"]) - 1) / 2
         right = q[0] > c[0] + 0.1
         for r in lb["rows"]:
@@ -902,11 +1394,12 @@ class Sheet:
             x = c[0] + w / 2 - rw if right else c[0] - w / 2
             if lb["near"] or len(lb["rows"]) == 1:
                 x = c[0] - rw / 2
-            for t, bx in r:
+            for i, (t, bx) in enumerate(r):
+                layer = layers[min(i, len(layers) - 1)] if layers else "ISO_TEXT"
                 cw = tw(t, h) + (2.0 if bx else 0)
-                self.text(V(x + cw / 2, y), t, h)
+                self.text(V(x + cw / 2, y), t, h, layer)
                 if bx:
-                    self.poly(box_poly(V(x + cw / 2, y), cw, h + 1.8), "ISO_LABEL", lw=LW_BOX)
+                    self.poly(box_poly(V(x + cw / 2, y), cw, h + 1.8), leader, lw=LW_BOX)
                 x += cw + 1.2
             y -= step
 
@@ -957,15 +1450,42 @@ class Sheet:
     def notes(self):
         d, w = self.iso.d, self.iso.words
         out = list(d.get("notes", []))
+        if self.iso.rounding and any(g["g"].get("dim", True) for g in self.iso.legs):
+            step = self.iso.rounding["step"]
+            up = self.iso.rounding.get("mode") == "up"
+            balanced = self.iso.rounding.get("mode") == "balanced"
+            ru = d.get("lang") == "ru"
+            if ru:
+                mode = "вверх" if up else "до ближайшего значения"
+                if balanced:
+                    mode = "с переносом остатка"
+                out.append(f"Размеры округлены {mode} с шагом {step} мм. Длины резов не изменены."
+                           + (" Красным выделены изменённые размеры." if self.iso.highlight else ""))
+            else:
+                mode = "up to a multiple of" if up else "to the nearest"
+                if balanced:
+                    mode = "by cumulative distance to the nearest"
+                out.append(f"Dimensions rounded {mode} {step} mm. Cut lengths unchanged."
+                           + (" Changed dimensions in red." if self.iso.highlight else ""))
+            for parts, total in dict.fromkeys(self.iso.rounding_differences()):
+                out.append(f"После округления сумма цепочки {parts:f} мм, общий размер {total:f} мм." if ru else
+                           f"After rounding the chain adds up to {parts:f} mm, overall {total:f} mm.")
         if d.get("legend", True):
-            out.append(w["legend"])
+            legend = w["legend"]
+            if self.piece_label == "plain":
+                legend = ("Ш — сварные швы. После <n> указана длина реза в мм. Лист не в масштабе."
+                          if d.get("lang") == "ru" else "W - welds. The number after <n> is the cut length in mm. Not to scale.")
+            if self.piece_label == "number":
+                legend = ("Ш — сварные швы. <n> — номер отрезка в ведомости резов. Лист не в масштабе."
+                          if d.get("lang") == "ru" else "W - welds. <n> - piece number in the cut list. Not to scale.")
+            out.append(legend)
             if d.get("materials") and any(x.get("pos") is not None or x.get("joint") for g in d["legs"] for x in g.get("items", [])):
                 out[-1] += " " + w["pos"]
         if any(x.get("approx") for g in d["legs"] for x in (g, *g.get("items", []))):
             out.append(w["approx"])
         ask = [w["sum"].format(" + ".join(f"{v:g}" for v in g["read"]), sum(g["read"]), g["read_total"]) for g in d["legs"]
                if g.get("read") and g.get("read_total") and abs(sum(g["read"]) - g["read_total"]) > 2]
-        rows, width = [], self._size[0] - 40
+        rows, width = [], self.area[2] - 27
         for s in [w["unsure"] + s for s in ask + d.get("unsure", [])] + out:
             row = ""
             for word in s.split():
@@ -976,6 +1496,106 @@ class Sheet:
             rows.append(row)
         return rows
 
+    def specification(self):
+        """A reserved right-hand column. Keep every row editable and checkable as DXF text."""
+        parts = iso_parts.collect(self.iso)
+        ru = self.iso.d.get("lang") == "ru"
+        x, y = self._size[0] - 16 - self.table_width, self.table_top
+        right, a, b = x + self.table_width, x + 13, x + self.table_width - 23
+        grid = "ISO_SPEC"
+
+        def row(height, columns=False, weight=LW_THIN):
+            nonlocal y
+            if y - height < 15:
+                raise SystemExit("Specification too tall for this sheet. Increase the sheet height or split the route.")
+            for col in ([x, a, b, right] if columns else [x, right]):
+                self.line((col, y), (col, y - height), grid, LW_SYM if col in (x, right) else LW_THIN)
+            y -= height
+            self.line((x, y), (right, y), grid, weight)
+            return y + height / 2
+
+        def cells(pos, desc, qty, name_layer, header=False):
+            h = 2.3
+            if tw(pos, h) > a - x - 2 or tw(qty, h) > right - b - 2:
+                raise SystemExit(f"Specification position or quantity too wide: {pos} / {qty}")
+            lines = [""]
+            for word in desc.split():
+                if tw(word, h) > b - a - 4:
+                    raise SystemExit(f"Specification word too wide, add spaces: {word}")
+                joined = (lines[-1] + " " + word).strip()
+                if tw(joined, h) > b - a - 4:
+                    lines.append(word)
+                else:
+                    lines[-1] = joined
+            mid = row(8 + (len(lines) - 1) * 4, True, LW_SYM if header else LW_THIN)
+            self.text(((x + a) / 2, mid), pos, h, name_layer)
+            self.text(((b + right) / 2, mid), qty, h, name_layer)
+            for i, line in enumerate(lines):
+                self.text((a + 2, mid + (len(lines) - 1 - 2 * i) * 2), line, h, name_layer, align="MIDDLE_LEFT")
+
+        self.line((x, y), (right, y), grid, LW_SYM)
+        self.text(((x + right) / 2, row(11, weight=LW_SYM)), "СПЕЦИФИКАЦИЯ" if ru else "BILL OF MATERIALS", 3.3, grid)
+        labels = ("Поз.", "Наименование", "Кол-во") if ru else ("Pos", "Description", "Qty")
+        cells(*labels, grid, header=True)
+        group = None
+        for part in parts:
+            if part.group != group:
+                group = part.group
+                self.text((x + 2, row(8, weight=LW_BOX)), group.upper(), 2.5, part.layer, align="MIDDLE_LEFT")
+            qty = part.qty
+            if part.layer != "ISO_PIPE":
+                qty += (" компл." if ru else " set") if part.layer == "ISO_FASTENERS" else (" шт." if ru else " pc")
+            cells(part.pos or "-", part.text or part.kind, qty, part.layer)
+        if any(p.qty.endswith("*") for p in parts):
+            note = "* Учтены только известные длины реза." if ru else "* Only known cut lengths included."
+            self.text((x + 2, row(8)), note, 2.1, "ISO_PIPE", align="MIDDLE_LEFT")
+        if any(p.qty == "?" for p in parts):
+            note = "? Нет данных для расчёта длины." if ru else "? Cut length unknown."
+            self.text((x + 2, row(8)), note, 2.1, "ISO_PIPE", align="MIDDLE_LEFT")
+
+        self.table_top = y - 6
+
+    def cut_table(self):
+        ru = self.iso.d.get("lang") == "ru"
+        right, y = self._size[0] - 16, self.table_top
+        x = right - self.table_width
+        cols = [x, x + 32, x + 62, right]
+        bottom = y - 10 - 7 * (1 + len(self.cut_rows))
+        if bottom < 15:
+            raise SystemExit("Cut table too tall. Increase the sheet height or split the route.")
+        layer = "ISO_CUTS"
+        for i, col in enumerate(cols):
+            self.line((col, y if i in (0, 3) else y - 10), (col, bottom), layer)
+        self.line((x, y), (right, y), layer, LW_SYM)
+        self.text(((x + right) / 2, y - 5), "ВЕДОМОСТЬ РЕЗОВ" if ru else "CUT LIST", 3.0, layer)
+        y -= 10
+        header = ("Отрезок", "DN", "Длина реза, мм") if ru else ("Piece", "DN", "Cut length, mm")
+        rows = [(f"<{no}>", str(dn) or "-", str(length)) for no, length, _, _, dn in self.cut_rows]
+        for values in [header, *rows]:
+            self.line((x, y), (right, y), layer)
+            for a, b, value in zip(cols, cols[1:], values):
+                if tw(value, 2.3) > b - a - 2:
+                    raise SystemExit(f"Cut table value too wide: {value}")
+                self.text(((a + b) / 2, y - 3.5), value, 2.3, layer)
+            y -= 7
+        self.line((x, y), (right, y), layer, LW_SYM)
+
+    def dot_grid(self):
+        """Two staggered DXF arrays of dots, 5 mm apart along all three isometric axes."""
+        layer = self.doc.layers.add("ISO_GRID", lineweight=18)
+        layer.rgb = (166, 185, 199)
+        dot = self.doc.blocks.new("ISO_GRID_DOT")
+        dot.add_circle((0, 0), .09, dxfattribs={"layer": "ISO_GRID"})
+        x0, _, x1, y1 = self.area
+        y0 = 20 + 4.4 * len(self.notes())
+        step = 5
+        for offset in (0, .5):
+            x, y = x0 + offset * step * 2 * C30, y0 + offset * step
+            rows, cols = int((y1 - y) // step) + 1, int((x1 - x) // (step * 2 * C30)) + 1
+            if rows > 0:
+                self.msp.add_blockref(dot.name, (x, y), dxfattribs={"layer": "ISO_GRID"}).grid(
+                    (rows, cols), (step, step * 2 * C30))
+
     def frame(self):
         W, H = self._size
         self.msp.add_lwpolyline([(10, 10), (W - 10, 10), (W - 10, H - 10), (10, H - 10)], close=True,
@@ -983,7 +1603,7 @@ class Sheet:
         t = self.iso.d.get("title")
         if t:
             w = tw(t, 4)
-            c = V(W - 16 - w / 2, H - 17)
+            c = V(self.area[2] - 3 - w / 2, H - 17)
             self.text(c, t, 4)
             self.paper.add("title", "text", box_poly(c, w + 2, 6))
         for k, s in enumerate(reversed(self.notes())):
@@ -994,10 +1614,21 @@ class Sheet:
     # -- information carried by the labels
     def annotate(self):
         iso, n = self.iso, 0
+        labelled_pipes = set()
+        positions_by_dn = iso_parts.pipe_positions(iso) if self.spec else {}
         for g in iso.legs:
             # numbered pipe pieces with their cut length, right on the pipe
             for pc in g["g"].get("pieces", []):
-                self.along(g, pc["a"], pc["b"], f"<{pc['no']}> L={pc['cut']}" if pc.get("cut") else f"<{pc['no']}>")
+                q = g["g"].get("pipe_pos", iso.d.get("pipe_pos"))
+                if q is None and self.spec:
+                    q = positions_by_dn.get(iso_parts.piece_bore(iso, g, pc))
+                if self.spec and q is not None and str(q) not in labelled_pipes:
+                    self.label(self.P(g, (pc["a"] + pc["b"]) / 2), [str(q)], box=True, layers=["ISO_PIPE"])
+                    labelled_pipes.add(str(q))
+                label = f"<{pc['no']}>"
+                if self.piece_label != "number" and pc.get("cut"):
+                    label += (" L=" if self.piece_label == "length" else " ") + str(pc["cut"])
+                self.along(g, pc["a"], pc["b"], label)
             if g["g"].get("text"):
                 self.along(g, 0, g["L"], g["g"]["text"], H_TXT)
             for it in g["items"]:
@@ -1008,45 +1639,40 @@ class Sheet:
                 if it.get("joint"):
                     rows.append([(str(t), i == 0) for i, t in enumerate(it["joint"])])
                 elif it.get("pos") is not None:
-                    rows.append([(str(v), True) for v in (it["pos"] if isinstance(it["pos"], list) else [it["pos"]])])
+                    positions = it["pos"] if isinstance(it["pos"], list) else [it["pos"]]
+                    # One leader per assembly. Repeated components still count in the BOM.
+                    if it["type"] == "support":
+                        positions = dict.fromkeys(map(str, positions))
+                    rows.append([(str(v), True) for v in positions])
+                if it["type"] == "support" and iso.d.get("support_tags") and it["support_id"] not in it.get("text", []):
+                    rows.append([(it["support_id"], False)])
                 rows += [[(s, False)] for s in it.get("text", [])]
                 if rows:
-                    self.label(p, rows, pr=8 if len(rows) > 1 else 5, tip=1.2)
+                    layers = [iso_parts.layer(iso_parts.item_kind(it, i)) for i in range(len(rows[0]))]
+                    self.label(p, rows, pr=8 if len(rows) > 1 else 5, tip=1.2, layers=layers)
                 if it.get("tip") is not None and it.get("branch"):
                     self.label(it["tip"], it["branch"], pr=9, tip=2.0)
         for node, e in iso.d.get("nodes", {}).items():
             row = ([(str(e["pos"]), True)] if e.get("pos") is not None else []) + ([(e["text"], False)] if e.get("text") else [])
             if row:
-                self.label(self.pos[node], [row], tip=0.6)
+                self.label(self.pos[node], [row], tip=0.6, layers=["ISO_FITTINGS"] if "pos" in e else [])
         for node, e in iso.ends.items():
             if e.get("text"):
                 self.label(self.pos[node], e["text"], pr=9, tip=0.8)
-        no = iso.d.get("weld_from", 1)
-        pre = iso.d.get("weld_prefix", iso.words["weld"])
-        names = list(iso.d.get("weld_names", []))
-        self.weld_list = []
-        for c, g, s in self.weld_order():
-            t = names.pop(0) if names else f"{pre}{no}"
-            rough = g["g"].get("approx") or any(s is not None and min(abs(s - q) for q in it["s"]) < 2 for it in g["items"] if it.get("approx"))
-            self.weld_list.append((t, g["a"], g["b"], s if s is None else ("~" if rough else "") + str(math.floor(s + .5))))
-            no += 1
-            if iso.d.get("weld_numbers", True):
-                self.label(c, [t], h=H_SMALL, pr=1, near=True)
-        self.n_welds = no - iso.d.get("weld_from", 1)
+        self.weld_list = list(iso.weld_list())
+        self.n_welds = len(self.weld_list)
+        if iso.d.get("weld_numbers", True):
+            for name, g, station in iso.named_welds():
+                self.label(self.weld_dots[g["i"], station], [name], h=H_SMALL, pr=1, near=True)
 
     def weld_order(self):
         """Weld dots along the route, walking from the start of the line."""
-        out = []
-        for g, n in self.iso.route():
-            mine = [(c, s) for c, h, s in self.weld_dots if h is g]
-            out += [(c, g, s) for c, s in sorted(mine, key=lambda t: np.linalg.norm(t[0] - self.pos[n]))]
-        return out
+        return [(self.weld_dots[g["i"], s], g, None if isinstance(s, str) else s)
+                for g, s in self.iso.weld_stations()]
 
     def draw_welds(self):
-        for g in self.iso.legs:
-            for w in g["g"].get("welds", []):
-                if any(h is g and s is not None and abs(s - w) < 2 for _, h, s in self.weld_dots):
-                    continue                                          # a butt weld valve has drawn it already
+        for g, w in self.iso.weld_stations():
+            if (g["i"], w) not in self.weld_dots:
                 self.weld_at(self.P(g, w), g, w)
 
     def check(self):
@@ -1065,8 +1691,15 @@ class Sheet:
                     bad.append((o, k, o2, k2))
         return bad
 
-    def build(self, out):
+    def compose(self):
+        """Build all entities in memory so alternative sheets can be checked before export."""
+        if self.iso.d.get("dot_grid"):
+            self.dot_grid()
         self.frame()
+        if self.spec:
+            self.specification()
+        if self.cut_rows:
+            self.cut_table()
         self.north()
         self.place()
         self.draw_pipe()
@@ -1077,8 +1710,14 @@ class Sheet:
         self.annotate()
         self.place_labels()
         self.doc.header["$LWDISPLAY"] = 1
+
+    def save(self, out):
         self.doc.saveas(out + ".dxf")
         self.render(out)
+
+    def build(self, out):
+        self.compose()
+        self.save(out)
         return self.check()
 
     def render(self, out):
@@ -1091,10 +1730,18 @@ class Sheet:
         W, H = self._size
         fig = plt.figure(figsize=(W / 25.4, H / 25.4))
         ax = fig.add_axes([0, 0, 1, 1])
-        cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=ColorPolicy.BLACK,
+        policy = ColorPolicy.COLOR if self.iso.highlight else ColorPolicy.BLACK
+        cfg = Configuration(background_policy=BackgroundPolicy.WHITE, color_policy=policy,
                             lineweight_policy=LineweightPolicy.ABSOLUTE,
                             lineweight_scaling=72 / 25.4, min_lineweight=0.2)     # the backend wants points, DXF has mm
-        Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(self.msp)
+        # Plot the two arrays as one marker collection so the monochrome drawing retains a pale grid.
+        if self.iso.d.get("dot_grid"):
+            xy = [ref.dxf.insert for array in self.msp.query('INSERT[layer=="ISO_GRID"]') for ref in array.multi_insert()]
+            if xy:
+                ax.scatter([v.x for v in xy], [v.y for v in xy], s=1.1, linewidths=0, zorder=-1,
+                           color=tuple(c / 255 for c in self.doc.layers.get("ISO_GRID").rgb))
+        Frontend(RenderContext(self.doc), MatplotlibBackend(ax), config=cfg).draw_layout(
+            self.msp, filter_func=lambda entity: entity.dxf.layer != "ISO_GRID")
         fig.set_size_inches(W / 25.4, H / 25.4)                # the backend resizes the figure: back to 1:1
         ax.set_position([0, 0, 1, 1])
         ax.set_aspect("auto")

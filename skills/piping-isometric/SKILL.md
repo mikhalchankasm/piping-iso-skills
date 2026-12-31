@@ -36,7 +36,23 @@ source  ->  iso.json  ->  iso_run.py  ->  DXF + PDF + PNG + CSV lists
 - An isometric made here is a working drawing for an engineer to check. Do not present it as approved for construction.
 - Client drawings stay in the user's folder. Do not commit them to this repository or send them to outside services.
 
+## Optional sheet settings
+
+Translate the user's preferences into [drawing options](references/iso-json.md#drawing-options). For a grouped specification set `specification: true`. Keep material positions, cut piece numbers and weld numbers distinct. Use `dot_grid` for isometric paper, `piece_label` for pipe labels, and `dimensions` for the position and detail of dimension text. Use `support` with `kind: "clamp"` for a clamp with a known axis. Keep support dimensions chained by default, or set `dimensions.supports` to `baseline` or `none` as requested. Check the tables against the sketch and the CSV files. Report partial pipe lengths and any omitted dimensions.
+
+When the user requests rounded dimensions, set [dimensions.rounding](references/iso-json.md#rounding) with the requested step in mm. Use `nearest` for mathematical rounding, `up` for increasing to the next multiple, or `balanced` to carry the remainder through a chain. Highlight changed numbers in red unless the user wants monochrome. Keep the original dimensions and cuts in the input. Report any discrepancy between displayed chains and totals. Use `dimensions.detail: composite` for a single span across directly connected inline parts.
+
+## Drawing sets
+
+For a multi-sheet request use [sheet books](references/iso-json.md#sheet-books). Run `iso_run.py line.json --split W2 W4 --paper A3 -o out` using actual weld names. When the user gives a sheet count, `--auto-sheets N` can choose the remaining boundaries. Check the report, every page and all transitions. Use `--overview` for a dimensionless overview or `--a0` with a two- or three-sheet book for an additional summary. Keep the input file intact. For a Navis Helper export follow the saved selection instructions in the model skill.
+
+## Several lines on one crossbeam
+
+Use [the traverse project](../../examples/books/traverse.json) with `iso_run.py`. Keep independent routes in one XYZ frame. Enter the actual outside diameter at each contact and count common steel only in `traverses`. Check the transverse dimension chain against the beam length, then match each line, support and sheet in `*_contacts.csv`. Check `*_steel.csv` once per assembly. Use the model skill for a STEP manifest.
+
 ## When the sheet does not look good
+
+Check `alternatives` and `support_breaks` in the book report. For a revision with fixed transitions, supply `--reuse-split prior/line_check.json` and a fresh output directory. If the previous transitions fail verification, review the moved welds before issuing a new split.
 
 - *Too tight, overlaps reported*: a larger sheet (`"sheet": [594, 420]`) or `iso_split.py line.json --at NODE`, which makes two sheets with continuation notes.
 - *Pipes cross*: the script stretches legs to separate them; where it cannot, the rear pipe is interrupted. Another `view` often helps (`"view": {"x": "down-right", "y": "up-right"}`).
@@ -49,7 +65,7 @@ source  ->  iso.json  ->  iso_run.py  ->  DXF + PDF + PNG + CSV lists
 | `iso_validate.py line.json` | only the check of the description |
 | `iso_draw.py line.json -o out` | only the drawing |
 | `iso_check.py sheet.dxf` | overlaps in any DXF: lettering over lettering, lines through lettering |
-| `iso_lists.py line.json -o out` | weld, cut and component lists as CSV |
+| `iso_lists.py line.json -o out` | weld, cut, component and support lists as CSV. Match support IDs, sheet numbers and XYZ to the drawing. |
 | `to_pcf.py line.json --dn 100` | PCF for stress analysis or another isometric package |
 
 Setup, once: `pip install -r <skill>/requirements.txt`.

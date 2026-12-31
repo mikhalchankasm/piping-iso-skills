@@ -12,7 +12,7 @@ from ezdxf import disassemble
 from ezdxf.fonts import fonts
 from ezdxf.tools.text import plain_text
 
-SKIP = {"ISO_FRAME"}
+SKIP = {"ISO_FRAME", "ISO_GRID"}
 _f = {}
 
 
@@ -43,7 +43,7 @@ def box(c, u, v, w, h):
 
 
 def read(path):
-    doc = ezdxf.readfile(path)
+    doc = path if isinstance(path, ezdxf.document.Drawing) else ezdxf.readfile(path)
     texts, segs = [], []
     for e in flat(doc.modelspace()):
         t = e.dxftype()

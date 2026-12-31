@@ -1,0 +1,31 @@
+{
+  "title": "Учебная линия  /  DN80  /  Фланцевый узел",
+  "lang": "ru", "dn": 80, "elbow": 114,
+  "sheet": [420, 297], "dot_grid": true,
+  "specification": true, "pipe_pos": 1, "piece_label": "number",
+  "dimensions": {
+    "detail": "composite", "text": "above", "supports": "chain",
+    "rounding": {"step": 5, "mode": "balanced"}
+  },
+  "legs": [
+    {"from": "A", "to": "B", "go": "E", "len": 1774, "read": [687, 687, 400],
+     "items": [
+       {"type": "support", "at": 687, "kind": "clamp", "pos": 2},
+       {"type": "support", "at": 1374, "kind": "clamp", "pos": 2}
+     ]},
+    {"from": "B", "to": "C", "go": "U", "len": 1850, "read": [735, 65, 205, 65, 780],
+     "items": [
+       {"type": "flange", "at": 767.5, "len": 65, "face": "b", "joint": [4, 6, 7]},
+       {"type": "valve", "kind": "gate", "at": 902.5, "len": 205, "pos": 5},
+       {"type": "flange", "at": 1037.5, "len": 65, "face": "a", "joint": [4, 6, 7]}
+     ]}
+  ],
+  "nodes": {"B": {"pos": 3}},
+  "ends": {"A": {"type": "open", "text": ["Вход"]}, "C": {"type": "open", "text": ["Выход"]}},
+  "materials": [
+    {"pos": 1, "text": "Труба DN80"}, {"pos": 2, "text": "Хомут DN80"},
+    {"pos": 3, "text": "Отвод 90° DN80"}, {"pos": 4, "text": "Фланец DN80"},
+    {"pos": 5, "text": "Задвижка DN80"}, {"pos": 6, "text": "Прокладка DN80"},
+    {"pos": 7, "text": "Комплект крепежа"}
+  ]
+}

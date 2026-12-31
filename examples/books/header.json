@@ -1,0 +1,26 @@
+{
+  "title": "DN80   /   Учебный коллектор",
+  "lang": "ru", "start": "A", "dn": 80, "tee": 76, "elbow": 114,
+  "book": {"paper": "A3", "welds": ["Ш2", "Ш4"]},
+  "dimensions": {"supports": "chain", "text": "above"},
+  "dot_grid": true, "specification": true, "pipe_pos": 1, "piece_label": "number",
+  "legs": [
+    {"from": "A", "to": "T1", "go": "E", "len": 1500, "read": [1500]},
+    {"from": "T1", "to": "T2", "go": "E", "len": 3000, "read": [76, 774, 1150, 1000],
+     "items": [{"type": "support", "kind": "clamp", "at": 850, "pos": 4},
+               {"type": "support", "kind": "clamp", "at": 2000, "pos": 4}]},
+    {"from": "T2", "to": "B", "go": "E", "len": 1600, "items": [{"type": "support", "kind": "guide", "at": 960, "pos": 5}]},
+    {"from": "T1", "to": "E1", "go": "N", "len": 950},
+    {"from": "E1", "to": "C", "go": "D", "len": 750},
+    {"from": "T2", "to": "E2", "go": "N", "len": 950},
+    {"from": "E2", "to": "D", "go": "D", "len": 750}
+  ],
+  "nodes": {"T1": {"pos": 2}, "T2": {"pos": 2}, "E1": {"pos": 3}, "E2": {"pos": 3}},
+  "ends": {"A": {"type": "open", "text": ["Вход"]}, "B": {"type": "open", "text": ["Выход"]},
+           "C": {"type": "open", "text": ["Отвод 1"]}, "D": {"type": "open", "text": ["Отвод 2"]}},
+  "materials": [
+    {"pos": 1, "text": "Труба DN80"}, {"pos": 2, "text": "Тройник DN80"},
+    {"pos": 3, "text": "Отвод 90° DN80"}, {"pos": 4, "text": "Хомут DN80"},
+    {"pos": 5, "text": "Направляющая опора DN80"}
+  ]
+}

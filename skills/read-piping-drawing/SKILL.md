@@ -15,6 +15,12 @@ The result is `iso.json` (format: `../piping-isometric/references/iso-json.md`),
 4. **Write the legs.** Put the figures exactly as read into `read`, elevations into `elev`, coordinates into `xyz`. These feed the check.
 5. **Run** `iso_run.py line.json -o out --source picture.jpg` and open `*_compare.png`: compare run by run, in the order of step 3.
 
+## Project conventions supplied with the sketch
+
+Read the accompanying message for symbol meanings, naming rules and dimension preferences. Apply each rule to its stated scope. Record a conflict with the sketch in `unsure`. Keep measured values in `read` even if the user wants only overall dimensions displayed.
+
+For a grouped specification set `specification: true`, give distinct materials stable positions and copy the requested descriptions into `materials`. For example, “все трубы DN80 обозначай Т-01” means one material with text “Т-01” and a matching `pipe_pos` on the line or the DN80 legs. Use `nodes.X.pos` for elbows and tees. Check the joint counts and mark any assumed connections. See [drawing options](../piping-isometric/references/iso-json.md#drawing-options) for the grid, piece labels and dimension styles.
+
 ## Which way a dimension goes
 
 - Overall and chained dimensions on one run: `len` is the overall one, `read` is the chain. If they disagree, look again. If the source itself is wrong, keep the chain (it was measured part by part) unless another check such as an elevation supports the overall figure, and put the overall one into `read_total`: the sheet then shows the conflict by itself.

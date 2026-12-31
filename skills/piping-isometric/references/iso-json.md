@@ -40,10 +40,10 @@ Two legs meeting at an angle make an elbow with its two welds; three legs make a
 
 | `type` | Options |
 |---|---|
-| `valve` | `kind`: gate globe ball plug butterfly check needle 3way; `ends`: flanged (default) bw sw; `drive`: actuator relief; `operator`: E W N S U D or null for no stem |
+| `valve` | `kind`: gate globe ball plug butterfly check needle 3way; `ends`: flanged (default) bw sw threaded; `drive`: actuator relief; `operator`: E W N S U D or null for no stem |
 | `flange` | `face`: `a` or `b`, the leg end the joint face looks at; `neck`: false for a flat or blind flange |
 | `reducer` | `big`: `a` or `b`; `ecc`: true; `flat`: top or bottom; `dn`: [large, small] |
-| `support` | `kind`: guide anchor rest |
+| `support` | `kind`: guide anchor rest clamp bearing. Place `at` on the support or clamp axis. |
 | `olet` | branch boss; `go`: direction of the branch; `branch`: label rows |
 | `orifice`, `bellows`, `cap` | |
 | `box` | anything else; label it |
@@ -93,3 +93,113 @@ Usual sizes, centre to end, mm. **Take the pipe class of the project first**; wh
 | `weld_prefix`, `weld_from`, `weld_names`, `weld_numbers` | numbering; `weld_names` lists them all, `weld_numbers: false` hides them |
 | `legend` | `false` removes the legend line |
 | `materials` | `[{"pos": 1, "text": "Pipe DN100"}]`, texts for the parts list. The row that starts with *Pipe* or *Труба* gets the total length |
+
+## Drawing options
+
+These settings live at the top level. Defaults include chained support dimensions, cut labels and a four-column parts CSV. See [the Russian sketch example](../../../examples/sketch-spec-ru.json).
+
+```json
+{
+  "specification": true,
+  "materials": [{"pos": 1, "text": "Т-01 / DN80"}],
+  "pipe_pos": 1,
+  "dot_grid": true,
+  "piece_label": "number",
+  "dimensions": {"text": "above", "detail": "all", "elbows": false}
+}
+```
+
+| Setting | Choices |
+|---|---|
+| `specification` | `true` adds the grouped bill of materials on the right and a final Group column in the parts CSV. Default `false`. |
+| `pipe_pos` | Pipe material position for the line. A leg can override it, including for a different material of the same DN. Use distinct positions for different sizes. |
+| `dot_grid` | `true` for a light 5 mm isometric dot grid on layer `ISO_GRID`. Default `false`. |
+| `piece_label` | `length` (default) prints `<3> L=6805`, `plain` prints `<3> 6805`, `number` prints `<3>` and adds a separate cut table on the sheet. All three keep the cuts CSV when cuts are known. |
+| `dimensions.text` | `inline` (default) leaves a gap for the value. `above` keeps a continuous line with the value above it. |
+| `dimensions.rounding` | Optional object with `step` in whole mm, `mode` and `highlight`. Omit for the original precision. See [rounding](#rounding). |
+| `dimensions.detail` | `standard` (default) uses the usual item stops. `all` adds component faces, including flange faces and known elbow and tee takeouts. `composite` measures adjacent inline bodies as a single assembly. `overall` shows only the full length of each leg. |
+| `dimensions.supports` | `chain` (default) measures to the first support axis and between successive axes. `baseline` measures each axis from the same origin. `none` keeps the symbols, labels and quantities and hides only their dimensions. |
+| `dimensions.valves`, `dimensions.flanges` | Use `center` for valve centrelines and `face` for flange joint faces. Both default to `standard`. A specific item's `dim` takes priority. |
+| `support_tags` | Show support IDs on the leaders. Defaults to false. The schedule includes the IDs even if hidden. |
+| `dimensions.elbows`, `dimensions.tees` | Set either to `true` or `false` to override the detail level for that fitting type. A node or inline item's `dim` flag takes priority. `overall` suppresses all intermediate stops. A leg with `dim: false` has no dimensions. |
+
+Use the user's wording verbatim in `materials[].text`. Grouping follows component type, independent of language and spelling. Give each distinct part its own position. Reuse a position for identical parts. A flange `joint` counts one gasket and one fastener **set** per joint. Do not infer individual bolt counts. The pipe total is the sum of listed cuts. In a grouped list, `*` means a partial total and `?` means no lengths are available. A boxed material position and a piece number in angle brackets have different meanings.
+
+With the specification enabled, the component layers are `ISO_PIPE`, `ISO_FITTINGS`, `ISO_VALVES`, `ISO_SUPPORTS`, `ISO_GASKETS`, `ISO_FASTENERS` and `ISO_OTHER`. Each carries the respective table entries and symbols or callouts. Gaskets and fasteners are references on the flange leader. The grid of the parts table is on `ISO_SPEC` and the cut table is on `ISO_CUTS`.
+
+Use `{"type": "support", "kind": "clamp", "at": 450, "text": ["Clamp"]}` for a clamp. This records the hardware without assigning a restraint type. For a label alone use `mark`. To omit a single support from the chain, set `dim: false` on it.
+
+Use `kind: "bearing"` for a confirmed bearing surface with unknown restraint. It uses the rest symbol. Record the basis for its axis in the sheet notes. For an assembly with two identical uprights and a crossbar, use one support with `"pos": [7, 7, 8]`. The leader shows each position once. The parts list counts two of 7 and one of 8. Use either assembly or component positions to avoid double counting.
+
+Support dimensions use layer `ISO_DIM_SUPPORT`. The origin is the start of the straight run in the direction of its first listed leg. Follow the straight continuation through a tee, restart at a bend, branch or a leg with dimensions disabled. For axes at 200, 650 and 950 mm, the chain reads 200, 450, 300 while the baseline reads 200, 650, 950. On a single leg, a complete `read` chain matching these axes also keeps its last interval to the end. The `overall` setting hides support dimensions in both modes.
+
+The optional `support_id` is a unique string per support axis. Unnamed supports receive route-order IDs before splitting. To retain the same tag after changing the route, supply the ID explicitly. The separate `*_supports.csv` contains all axes, including those with `dim: false`. Its station is measured from the listed leg start, local to that fragment on individual sheets. Both the local and full-line schedules use the same model coordinates, member IDs, quantities and owning sheet. For sketches without a model origin the coordinates are relative to the drawing origin. See [references.json](../../../examples/books/references.json).
+
+### Port geometry
+
+See [offset.json](../../../examples/books/offset.json). A valve's `ends` may also be a two-element array in leg order. For example `["threaded", "bw"]` adds a butt weld at the second port only. A leg's `takeouts` maps fitting node names to individual centre-to-face distances in mm. It overrides a shared node size on that leg.
+
+For a straightened eccentric reducer, `offset_xyz` is the transverse displacement from the first face to the second in world XYZ, in mm. Its `len` is the axial length. On each downstream leg, `origin_offset` gives the accumulated displacement at its start. The schematic `points` stay on the straightened axes. The physical coordinates used in PCF, transitions and support schedules include both offsets. Adjacent legs must agree at the shared node. Use the measured vector from the model. A nominal size difference alone cannot determine it.
+
+A fitting dimension is from its centre to the connection face along each run. Supply `elbow`, `tee` or local `nodes.X.size`. Missing takeouts are reported and omitted. If a table does not fit, increase `sheet` or split the drawing. Check the totals on each sheet separately.
+
+For a flange–valve–flange assembly use `composite` to show the outside span. A gap between bodies starts a new span. An explicit `dim: true` keeps that item's own faces. Positions, welds and cuts remain separate. See [assembly.json](../../../examples/books/assembly.json).
+
+For each reducer specify `dn` in descending order. Set `big` to the end of the leg towards the large face. The bores between successive reducers must agree. The cut table and pipe totals use the bore at each piece. Omit a shared `pipe_pos` on mixed-size legs and use unambiguous material names such as `Pipe DN80` and `Pipe DN50`. See [reducers.json](../../../examples/books/reducers.json).
+
+### Rounding
+
+```json
+{
+  "dimensions": {
+    "text": "above",
+    "supports": "chain",
+    "rounding": {"step": 5, "mode": "nearest", "highlight": true}
+  }
+}
+```
+
+- `step` is a positive integer in mm. Each dimension is rounded directly from the model before formatting. This applies to overall, fitting and support dimensions, including baseline offsets.
+- `nearest` (default) rounds to the nearest multiple, with ties going up. A positive dimension that would become zero keeps its original value. `up` rounds to the next multiple unless the value is already a multiple.
+- `highlight` (default `true`) makes only the changed dimension text red in DXF, PDF and PNG. Use `false` for black text. The `~` prefix still denotes an assumed value.
+
+| Model, mm | Nearest 5 mm | Up to 5 mm |
+|---:|---:|---:|
+| 686 | 685 | 690 |
+| 687.5 | 690 | 690 |
+| 688 | 690 | 690 |
+| 690 | 690 | 690 |
+
+With `nearest` and `up`, each interval and total is rounded independently. Two intervals of 687 mm display as 685 + 685 with `nearest` at 5 mm, while 1374 displays as 1375. With `balanced`, adjacent values are differences of rounded distances from the chain origin. This gives 685 + 690. Identical parts can have different labels. Baseline offsets stay independent. An interval that would display as zero retains its exact length. The sheet flags any residual discrepancy for complete chains. Geometry, source checks, coordinates, cut labels, weld lists and material quantities keep their own precision.
+
+## Sheet books
+
+```json
+{
+  "book": {"paper": "A3", "welds": ["W2", "W4"], "a0": true},
+  "reference_pipe_mm": 7600
+}
+```
+
+Use the weld names printed in the full-line list. Each break must be an actual joint inside a leg, outside items and cut pieces. An elbow weld requires a known takeout. The tool rejects disconnected routes and cuts that leave a loop connected. It keeps a component on one sheet and reports the same weld and XYZ on both sides. Material positions must identify the same part across the entire line.
+
+- `paper` defaults to landscape A3. A2, A1 and A0 are also available.
+- Optional `count` sets a target number of sheets. The generator keeps any listed breaks and compares up to three layouts after placing annotations. It favours readable text, intact support chains and fewer crossings. Inspect `alternatives`, `support_breaks` and the paper coordinates `leaders_mm` and `extensions_mm` in the check report. This limited search does not guarantee an optimum.
+- Use `--reuse-split prior/line_check.json` to repeat the previous boundaries and format. It checks the line title when available, weld names, sheet pairs and transition coordinates within 0.001 mm per axis. Recheck the contents of every sheet after a revision.
+- `a0` additionally combines the overview and up to three detail panels into an A0 PDF with one overall bill of materials.
+- `reference_pipe_mm` is an optional full-line comparison value. The validator reports a difference against known cuts without changing geometry or quantities.
+- A leg may use `"support_span": ["weld", "node"]` for an independent support chain. Each limit can be `node` (leg endpoint), `face` (known elbow or tee takeout), `valve_center`, `flange_face`, `weld`, `transition` (existing continuation endpoint) or a station in mm from the leg start. The nearest bounding valve, flange or weld on that leg is used. Bounds must enclose all dimensioned supports. Baseline offsets use the first limit. When a sheet cuts this span, the new boundary becomes its local limit. Omit the field to follow straight runs through tees.
+
+Run `iso_run.py line.json --split W2 W4 -o out` or use `--auto-sheets 3`. Use both to pin specific breaks. CLI break settings replace JSON break settings. The combined PDF has bookmarks, and each sheet has its own JSON, DXF, PDF, PNG and applicable CSVs. Global weld and cut rows carry their sheet numbers. The check JSON preserves the original read dimensions and shows transitions, warnings and per-sheet layout results. Inspect crowded labels and pipe crossings separately from text collisions. Use a different output folder for each variant.
+
+For an overview use `--overview --paper A2`. For the [worked example](../../../examples/books/header.json) use `iso_run.py examples/books/header.json -o out/demo`.
+
+
+## Shared crossbeams
+
+Run the [three-line project](../../../examples/books/traverse.json) through `iso_run.py`. Its root contains `lang`, `traverses` and `lines`. Each line is a connected iso.json with a unique string `id`, at least one world point in `points` and its own optional `book`. Use the same XYZ frame in mm, with Z up. The optional CLI `--paper` overrides paper size across the set.
+
+- Give each traverse a unique string `id`, `axis` as the two top centreline endpoints A and B in world coordinates and a single list of `members`. Each member has a distinct `pos`, description in `text` and a positive integer `qty`. Optional STEP `member_ids` identify individual steel occurrences.
+- At each bearing add `traverse_id` and the actual outside diameter `od` to a normal support item. Prefer an explicit `support_id` for revisions. Only assign `pos` for local hardware. A bare shared contact has no local billable part. Identify the contact by line ID and support ID together.
+- Use at least two participating lines per frame. Direct bearing assumes horizontal pipes perpendicular to the horizontal beam. The bottom of the pipe must meet its top axis within 0.5 mm. Pipe-axis coordinates include model offsets. The common sheet dimensions run from A to B, independent of line direction and local dimension settings.
+- The project PDF begins with one cross-section per traverse. The sheet column in `*_contacts.csv` refers to the local line sheet. `*_steel.csv` contains one row per position per traverse. Check `*_check.json` for geometry, source references, warnings and drawing conflicts.
