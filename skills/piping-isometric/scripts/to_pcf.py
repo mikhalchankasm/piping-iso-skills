@@ -1,7 +1,7 @@
 """iso.json -> PCF, to hand the line on to stress analysis or an isometric package.
 
 Geometry, bores, SKEYs, tags, gaskets, bolts, caps and the material list of the file: a position becomes the
-MATERIAL-IDENTIFIER of its parts.
+MATERIAL-IDENTIFIER of its parts, which also carry the ITEM-DESCRIPTION for programs that do not read the list.
 PCF has no field for a guessed length. Such parts carry COMPONENT-ATTRIBUTE7 ISO-APPROXIMATE=..., which from_pcf.py
 reads back: LENGTH, the whole leg is a guess; PLACE, the pipe or part next to a guess; SIZE, an assumed fitting.
 usage: python to_pcf.py line.json [-o line.pcf] [--dn 100] [--elbow-r 1.5]
@@ -18,6 +18,7 @@ from iso_line import Line, direction
 VALVE = {"gate": "VT", "globe": "VG", "ball": "VB", "check": "VC", "butterfly": "VY", "needle": "VN", "plug": "VP", "3way": "V3"}
 END = {"flanged": "FL", "bw": "BW", "sw": "SW", "threaded": "SC"}
 GUESS = "COMPONENT-ATTRIBUTE7 ISO-APPROXIMATE="
+STUB = 0.1        # mm, a cap of unknown length: Plant 3D puts a cap with both ends at one point into the origin
 
 
 def convert(data, dn=None, elbow_r=None, notes=None):
@@ -36,6 +37,7 @@ def convert(data, dn=None, elbow_r=None, notes=None):
         return " ".join(f"{v:.4f}" for v in p) + (f" {d:.4f}" if d else "")
 
     positions = iso_parts.pipe_positions(iso)
+    listed = {str(m["pos"]): m for m in data.get("materials", [])}
     used, masters = {}, []                                            # material identifier -> position; parts that own others
     unmeasured = {"gasket": 0, "cap": 0, "bolt set": 0}
 
@@ -44,7 +46,8 @@ def convert(data, dn=None, elbow_r=None, notes=None):
             return []
         ident = "_".join(str(q).split()) or "0"
         used[ident] = str(q)
-        return ["MATERIAL-IDENTIFIER " + ident]
+        about = " ".join((listed.get(str(q), {}).get("text") or "").split())
+        return ["MATERIAL-IDENTIFIER " + ident] + ([f"ITEM-DESCRIPTION {about}"] if about else [])
 
     def comp(name, pts, skey=None, extra=(), pos=None):
         """pos: one position or a list; the parts after the first belong to this component."""
@@ -80,6 +83,11 @@ def convert(data, dn=None, elbow_r=None, notes=None):
 
     def end(p, d, t=""):
         return "END-POINT " + P(p, d) + (f" {t}" if t else "")
+
+    def stub(p, d, out_of_line):
+        """Ends of a cap of unknown length, the welded one first."""
+        unmeasured["cap"] += 1
+        return [end(p, d, "BW"), end(p + out_of_line * STUB, d)]
 
     def way(g, e):
         v = (iso.pts[g["b"]] - iso.pts[g["a"]]) / g["L"]
@@ -172,13 +180,12 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 if not iso.at[g[("a", "b")[e]]][1:] and min(abs(s - e * g["L"]) for s in (a, b)) < 2:
                     capped.add(g[("a", "b")[e]])
                 if b - a < .5:
-                    a = b = it["at"]
-                    unmeasured["cap"] += 1
+                    ports = stub(point(it["at"]), d, -way(g, e))
                 else:
                     pipe(t, a, loose or it.get("approx"))
                     t, loose = b, it.get("approx")
-                ports = [end(point(a), d), end(point(b), d)]
-                ports[1 - e] += " BW"
+                    ports = [end(point(a), d), end(point(b), d)]
+                    ports[1 - e] += " BW"
                 comp("CAP", ports, "KABW", extra, pos)
                 continue
             if b - a < .5:
@@ -216,18 +223,16 @@ def convert(data, dn=None, elbow_r=None, notes=None):
         if e.get("type") == "cap" and n not in capped and len(iso.at.get(n, [])) == 1:
             (g, side), = iso.at[n]
             capped.add(n)
-            unmeasured["cap"] += 1
-            comp("CAP", [end(iso.model_nodes[n], bore(g, side), "BW"), end(iso.model_nodes[n], bore(g, side))], "KABW")
+            comp("CAP", stub(iso.model_nodes[n], bore(g, side), -way(g, side)), "KABW")
         comp("END-CONNECTION-PIPELINE" if e.get("type", "cont") == "cont" else "END-POSITION-CLOSED" if n in capped else "END-POSITION-OPEN", ["CO-ORDS " + P(iso.model_nodes[n])], None,
              [f"PIPELINE-REFERENCE {e['text'][0].split()[-1]}"] if e.get("type", "cont") == "cont" and e.get("text") else [])
     for kind, words in (("gasket", "gasket thickness not given, both faces written at one point (flange field gasket)"),
-                        ("cap", "cap length not given, both ends written at one point (cap field len)"),
+                        ("cap", f"cap length not given, written {STUB:g} mm long (cap field len)"),
                         ("bolt set", "bolt size or number not given (material field bolts)")):
         if unmeasured[kind]:
             notes.append(f"{words}: {unmeasured[kind]}")
     if used:
         out.append("MATERIALS")
-        listed = {str(m["pos"]): m for m in data.get("materials", [])}
         order = list(listed)
         for ident, q in sorted(used.items(), key=lambda t: order.index(t[1]) if t[1] in listed else len(order)):
             m = listed.get(q, {})

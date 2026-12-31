@@ -93,11 +93,41 @@ def test_capped_end_keeps_its_cap_and_weld(tmp_path):
     text = (tmp_path / "line.pcf").read_text(encoding="utf-8")
     assert "END-POSITION-CLOSED" in text and "KABW" in text and any("cap length" in n for n in notes)
     assert lists(doc) == lists(d) and lists(d)[2] == 3 and not warn
-    free = "    END-POINT 1000.0000 8{}0.0000 0.0000 50.0000\n    SKEY KABW"
-    assert free.format(0) in text
-    long, _ = read(text.replace(free.format(0), free.format(4)), tmp_path)
+    free = "    END-POINT 1000.0000 {} 0.0000 50.0000\n    SKEY KABW"
+    assert free.format("800.1000") in text
+    long, _ = read(text.replace(free.format("800.1000"), free.format("840.0000")), tmp_path)
     assert [(it["type"], it["len"]) for g in long["legs"] for it in g.get("items", [])] == [("cap", 40)]
     assert lists(long)[1:] == lists(d)[1:]
+
+
+@pytest.mark.parametrize("as_item", [True, False])
+@pytest.mark.parametrize("at_start", [True, False])
+def test_cap_of_unknown_length_points_out_of_the_line(tmp_path, at_start, as_item):
+    """Both ends at one point: AutoCAD Plant 3D 2027 puts such a cap into the origin."""
+    leg = {"from": "A", "to": "B", "go": "E", "len": 1000}
+    if as_item:
+        leg["items"] = [{"type": "cap", "at": 0 if at_start else 1000}]
+    d = {"dn": 50, "elbow": 76, "origin": [100, 200, 300], "legs": [leg], "ends": {"A": {"type": "open"}, "B": {"type": "open"}}}
+    if not as_item:
+        d["ends"]["A" if at_start else "B"] = {"type": "cap"}
+    doc, warn = back(d, tmp_path)
+    cap, = [sub for k, _, sub in from_pcf.blocks(tmp_path / "line.pcf") if k == "CAP"]
+    welded, free = [v.split() for k, v in cap if k == "END-POINT"]
+    assert welded[-1] == "BW" and len(free) == 4
+    assert float(free[0]) - float(welded[0]) == pytest.approx(-.1 if at_start else .1)
+    assert lists(doc) == lists(d) and lists(d)[2] == 1 and not warn
+
+
+def test_every_part_carries_its_description():
+    """Plant 3D shows ITEM-DESCRIPTION and leaves the text of MATERIALS out."""
+    d = {"dn": 50, "pipe_pos": 1, "legs": [{"from": "A", "to": "B", "go": "E", "len": 1000, "items": [
+            {"type": "flange", "at": 400, "len": 50, "joint": [2, 3, 4]}, {"type": "valve", "at": 525, "len": 200, "pos": 5}]}],
+         "ends": {"A": {"type": "open"}, "B": {"type": "open"}},
+         "materials": [{"pos": 1, "text": "Pipe"}, {"pos": 2, "text": "Flange,\nneck"}, {"pos": 3, "text": "Gasket"}, {"pos": 4, "text": "Bolts"}, {"pos": 5, "text": ""}]}
+    body = to_pcf.convert(d).split("\nMATERIALS\n")[0]
+    for pos, text in ((1, "Pipe"), (2, "Flange, neck"), (3, "Gasket"), (4, "Bolts")):
+        assert f"    MATERIAL-IDENTIFIER {pos}\n    ITEM-DESCRIPTION {text}\n" in body
+    assert "ITEM-DESCRIPTION \n" not in body and body.count("ITEM-DESCRIPTION") == body.count("MATERIAL-IDENTIFIER") - 1
 
 
 # ---- joints

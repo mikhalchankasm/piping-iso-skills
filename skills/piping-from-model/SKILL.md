@@ -45,9 +45,9 @@ Run `from_step.py model.step --traverses manifest.json -o rack.json`, then `iso_
 ```
 python to_pcf.py line.json --dn 100 -o line.pcf
 ```
-Elbow sizes come from `elbow` or `nodes.X.size`. Without them 1.5 D is assumed and marked, unless you state the radius with `--elbow-r`; reducers need `"dn": [large, small]`. A position becomes the `MATERIAL-IDENTIFIER` of its parts, and `materials` become the `MATERIALS` section. Joints are written as `GASKET` and `BOLT`, capped ends as `CAP`.
+Elbow sizes come from `elbow` or `nodes.X.size`. Without them 1.5 D is assumed and marked, unless you state the radius with `--elbow-r`; reducers need `"dn": [large, small]`. A position becomes the `MATERIAL-IDENTIFIER` of its parts, and `materials` become the `MATERIALS` section; the description is repeated at every part as `ITEM-DESCRIPTION`. Joints are written as `GASKET` and `BOLT`, capped ends as `CAP`.
 
-PCF wants a gasket thickness, the size and number of bolts and a cap length. Where `iso.json` does not give them (`gasket` on the flange, `bolts` in the material, `len` of the cap), the script says so, writes both faces at one point and leaves the bolt fields out. Pass these warnings on. The export has only been read back by `from_pcf.py`: have the receiving program check the file.
+PCF wants a gasket thickness, the size and number of bolts and a cap length. Where `iso.json` does not give them (`gasket` on the flange, `bolts` in the material, `len` of the cap), the script says so, writes both gasket faces at one point, makes the cap 0.1 mm long and leaves the bolt fields out. Pass these warnings on. AutoCAD Plant 3D 2027 placed the pipes of seven of eight test files correctly and stopped at a file with an eccentric reducer; gaskets and bolts have not been checked there. Have the receiving program check the file.
 
 PCF has no way to say that a length is a guess. The script lists such lengths as warnings and marks the parts with `COMPONENT-ATTRIBUTE7 ISO-APPROXIMATE=`, which `from_pcf.py` reads back. Other programs ignore the mark, so tell the user which lengths to confirm.
 

@@ -76,7 +76,7 @@ Run `python skills/piping-isometric/scripts/iso_run.py examples/books/header.jso
 - Sheets are schematic and have no title block. The on-sheet bill of materials is optional. Lists are also available as CSV files.
 - A sketch is read by the agent, not by the script. Give it chained *and* overall dimensions or elevations, so that there is something to check against.
 - STEP needs exact geometry. Select one connected route per line. Use `--traverses` to specify multiple selections and shared steel. Tested on synthetic geometry.
-- PCF: geometry, sizes, component types, tags, materials, gaskets, bolts and caps. Insulation and weld records are not read. Export has been tested by reading it back, not in third-party programs.
+- PCF: geometry, sizes, component types, tags, materials, gaskets, bolts and caps. Insulation and weld records are not read. Export is tested by reading it back. AutoCAD Plant 3D 2027 imported seven of eight test files and stopped at an eccentric reducer.
 - Symbols follow common practice, not one particular standard.
 
 ## Your data
