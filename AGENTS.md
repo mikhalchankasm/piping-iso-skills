@@ -15,6 +15,7 @@ Layers of `skills/piping-isometric/scripts`, each may use only those above it:
 |---|---|
 | `iso_schema.py`, `iso_words.py`, `iso_parts.py` | fields of `iso.json`; what is printed on a sheet, in both languages; one count of components |
 | `iso_line.py` (`Line`) | the pipe in model millimetres: route, fittings, cuts, welds, supports |
+| `iso_compare.py` | what has changed between two revisions of a line; stands on `Line` alone |
 | `iso_dims.py` (`Dimensions`) | which dimensions are shown and how they are rounded |
 | `iso_paper.py`, `iso_canvas.py` (`Canvas`) | letter widths, shapes, cost of an overlap; an empty sheet, its frame and files |
 | `iso_template.py` (`Template`) | the user's own sheet as an underlay: free area, reserved places, fields |
@@ -22,7 +23,7 @@ Layers of `skills/piping-isometric/scripts`, each may use only those above it:
 | `iso_sheet.py` (`Sheet`) with `sheet_symbols.py`, `sheet_skew.py`, `sheet_dims.py`, `sheet_labels.py`, `sheet_tables.py` | the drawing |
 | `iso_cover.py`, `iso_book.py` | sheets without pipe; a line on several sheets |
 
-The check, the lists and PCF take `Line` or `Dimensions` and never load the drawing library. `tests/test_layers.py` holds this.
+The check, the lists, the comparison and PCF take `Line` or `Dimensions` and never load the drawing library. `tests/test_layers.py` holds this.
 
 Changing the code: run `python -m pytest -q`, then look at the PNG files of the examples; a passing test does not show an ugly sheet.
 

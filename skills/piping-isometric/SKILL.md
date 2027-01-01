@@ -50,6 +50,14 @@ For a multi-sheet request use [sheet books](references/iso-json.md#sheet-books).
 
 Use [the traverse project](../../examples/books/traverse.json) with `iso_run.py`. Keep independent routes in one XYZ frame. Enter the actual outside diameter at each contact and count common steel only in `traverses`. Check the transverse dimension chain against the beam length, then match each line, support and sheet in `*_contacts.csv`. Check `*_steel.csv` once per assembly. Use the model skill for a STEP manifest.
 
+## Two revisions of a line
+
+```
+python <skill>/scripts/iso_compare.py old.json new.json -o out --sheets old/line_check.json new/line_check.json
+```
+
+It lists added, removed and changed parts, supports that moved with the pipe or along it, changed dimensions, cuts, welds and quantities in `*_changes.csv`. `--sheets` is for books and adds sheet numbers. Node names and numbers may differ, so a sketch can be compared with a later PCF. Read every `note:` and pass it on: another origin, unknown cut lengths, weld numbers that now mean other welds, or too few recognised parts. Start the report with the cause (a dimension, a part) and mention the shift behind it once. A cut listed as changed is the piece in the same place, whatever its number.
+
 ## When the sheet does not look good
 
 Check `alternatives` and `support_breaks` in the book report. For a revision with fixed transitions, supply `--reuse-split prior/line_check.json` and a fresh output directory. If the previous transitions fail verification, review the moved welds before issuing a new split.
@@ -66,6 +74,7 @@ Check `alternatives` and `support_breaks` in the book report. For a revision wit
 | `iso_draw.py line.json -o out` | only the drawing |
 | `iso_check.py sheet.dxf` | overlaps in any DXF: lettering over lettering, lines through lettering |
 | `iso_lists.py line.json -o out` | weld, cut, component and support lists as CSV. Match support IDs, sheet numbers and XYZ to the drawing. |
+| `iso_compare.py old.json new.json -o out` | changes between two revisions as CSV, see above |
 | `to_pcf.py line.json --dn 100` | PCF for stress analysis or another isometric package. PCF has no "approximate": guessed lengths and fitting sizes are listed as warnings and marked with `COMPONENT-ATTRIBUTE7`. Pass the warnings on to the user |
 
 Setup, once: `pip install -r <skill>/requirements.txt`.

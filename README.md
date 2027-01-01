@@ -78,6 +78,10 @@ Skewed pipe shows the plane it lies in, a slope its sign and value, field welds 
 
 ![Skewed pipe, slope and field welds](docs/skew.png)
 
+## Two revisions
+
+`python skills/piping-isometric/scripts/iso_compare.py old.json new.json -o out` lists what has changed: parts, supports, dimensions, cuts, welds and quantities. A longer leg is reported as one dimension and one common shift, not as a hundred moved parts. Node names, weld numbers and the direction of the description may differ, so a PCF can be compared with the sketch it came from.
+
 ## Limits
 
 - The result is a working drawing **to be checked by an engineer**. It is not a calculation and not an approved document.
