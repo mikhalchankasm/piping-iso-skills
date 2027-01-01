@@ -85,8 +85,7 @@ class Sheet(Symbols, Gost, Skew, Rows, Labels, Tables, Canvas):
         self.weld_dots = {}
         for g in iso.legs:
             own = f"leg{g['i']}"
-            cuts = [(it["s"], it) for it in g["items"] if it["type"] in ("valve", "reducer", "flange", "bellows", "box")
-                    or it["type"] == "cap" and it.get("len")]
+            cuts = [(it["s"], it) for it in g["items"] if iso_parts.interrupts(it)]
             t = 0.0
             for (a, b), it in sorted(cuts, key=lambda c: c[0][0]) + [((g["L"], g["L"]), None)]:
                 pa, pb = self.P(g, t), self.P(g, a)
@@ -122,7 +121,7 @@ class Sheet(Symbols, Gost, Skew, Rows, Labels, Tables, Canvas):
             other = self.iso.takeout(g[far], g) or 0.0
         room = [g["L"] - other]
         for it in g["items"]:
-            if not it.get("overlay") and it["type"] in ("valve", "reducer", "flange", "bellows", "box", "cap"):
+            if not it.get("overlay") and (iso_parts.interrupts(it) or it["type"] == "cap"):
                 room.append(it["s"][0] if end == "a" else g["L"] - it["s"][1])
         if size <= min(room) - 3:                            # cut_pipe() also ignores gaps under 3 mm
             return ELBOW

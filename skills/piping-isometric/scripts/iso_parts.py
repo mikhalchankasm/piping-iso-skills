@@ -36,6 +36,11 @@ def item_kind(it, index=0):
     return it["type"]
 
 
+def interrupts(it):
+    """Does the part take the place of pipe? An orifice or a cap without a length is only a symbol on the pipe."""
+    return it["type"] in ("valve", "reducer", "flange", "bellows", "box") or it["type"] in ("orifice", "cap") and bool(it.get("len"))
+
+
 def valve_ends(it):
     ends = it.get("ends", "flanged")
     return tuple(ends) if isinstance(ends, list) else (ends, ends)

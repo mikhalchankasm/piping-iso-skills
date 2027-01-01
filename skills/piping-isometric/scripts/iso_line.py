@@ -222,8 +222,7 @@ class Line:
             if G.get("approx") or a is None or b is None:
                 self.uncut.append(g)
                 continue
-            parts = [it for it in g["items"] if not it.get("overlay") and (
-                it["type"] in ("valve", "reducer", "flange", "bellows", "box") or it["type"] == "cap" and it.get("len"))]
+            parts = [it for it in g["items"] if not it.get("overlay") and iso_parts.interrupts(it)]
             def end(n, s):
                 capped = self.ends.get(n, {}).get("type") == "cap" or any(it["type"] == "cap" and abs(it["at"] - s) < 2 for it in g["items"])
                 return "tee" if len(self.at[n]) > 2 else "cap" if capped else ""

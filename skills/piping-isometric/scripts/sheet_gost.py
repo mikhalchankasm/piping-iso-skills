@@ -76,6 +76,7 @@ class Gost:
 
     def gost_orifice(self, g, it, c, u, x):
         """The pipe squeezed from both sides."""
+        self.through(self.P(g, it["s"][0]), self.P(g, it["s"][1]))
         for s in (1, -1):
             q = [c + x * s * 3.4 - u * 2.2, c + x * s * 1, c + x * s * 3.4 + u * 2.2]
             self.poly(q, self.symbol, close=False)

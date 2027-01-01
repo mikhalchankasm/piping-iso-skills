@@ -189,6 +189,8 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 comp("CAP", ports, "KABW", extra, pos)
                 continue
             if b - a < .5:
+                if it["type"] not in ("mark", "weld"):
+                    notes.append(f"leg {g['a']}-{g['b']}: {it['type']} at {it['at']:g} mm has no length, left out (field len)")
                 continue
             pipe(t, a, loose or it.get("approx"))
             t, loose = b, it.get("approx")
@@ -217,8 +219,8 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 comp("REDUCER-" + ("ECCENTRIC" if it.get("ecc") else "CONCENTRIC"), [end(point(x), y, "BW") for x, y in zip((a, b), pair)],
                      "REBW" if it.get("ecc") else "RCBW", mark, pos)
             else:
-                if it["type"] == "bellows":
-                    extra.append("COMPONENT-ATTRIBUTE9 ISO-ITEM=bellows")
+                if it["type"] in ("bellows", "orifice"):
+                    extra.append("COMPONENT-ATTRIBUTE9 ISO-ITEM=" + it["type"])
                 comp("MISC-COMPONENT", e, None, extra, pos)
         pipe(t, stop, loose or g["b"] in assumed)
     for n, e in iso.ends.items():

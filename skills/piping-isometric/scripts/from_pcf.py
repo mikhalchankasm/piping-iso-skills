@@ -232,8 +232,9 @@ def convert(path, lang="en"):
         t, skey = TYPE[k], (a.get("SKEY") or [""])[0].upper()
         e = [pt(x) for x in a.get("END-POINT", [])]
         c = pt((a.get("CENTRE-POINT") or a.get("CO-ORDS") or ["0 0 0"])[0])[0]
-        if t == "box" and "ISO-ITEM=bellows" in a.get("COMPONENT-ATTRIBUTE9", []):      # written by to_pcf.py
-            t = "bellows"
+        for kind in ("bellows", "orifice"):
+            if t == "box" and "ISO-ITEM=" + kind in a.get("COMPONENT-ATTRIBUTE9", []):  # written by to_pcf.py
+                t = kind
         p = {"type": t, "name": skey or k, "dn": e[0][1] if e else None}
         for attr in a.get("COMPONENT-ATTRIBUTE7", []):
             if attr.startswith("ISO-APPROXIMATE="):                   # written by to_pcf.py

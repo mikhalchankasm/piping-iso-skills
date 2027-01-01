@@ -60,7 +60,7 @@ def fittings(iso, tol, err, warn):
         if g["faces"]:
             left, right = g["faces"].get("a", 0), g["faces"].get("b", g["L"])
             if left > right + tol or any(it["s"][0] < left - tol or it["s"][1] > right + tol
-                                         for it in g["items"] if it["type"] in ("flange", "valve", "reducer", "box", "bellows")):
+                                         for it in g["items"] if it["type"] in ("flange", "valve", "reducer", "box", "bellows", "orifice")):
                 err.append(f"leg {g['a']}-{g['b']}: fitting overlaps another part")
 
 

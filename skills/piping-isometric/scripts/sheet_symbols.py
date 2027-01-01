@@ -158,7 +158,18 @@ class Symbols:
         self.line(q[0], q[2], self.symbol, LW_THIN)
         self.sym("sym", q)
 
+    def through(self, a, b):
+        """The axis of a part whose symbol stands on the pipe: a part with a length interrupts the pipe itself."""
+        if np.linalg.norm(b - a) > .05:
+            self.line(a, b, self.symbol if self.spec else "ISO_PIPE", LW_PIPE)
+            self.paper.add("sym", "pipe", seg_poly(a, b, .5))
+
     def s_orifice(self, g, it, c, u, x):
+        for s in it["s"]:                                      # close to a flange the plate stands alone
+            face = self.P(g, s)
+            flange = any(f["type"] == "flange" and min(abs(s - e) for e in f["s"]) < 1 for f in g["items"])
+            if not flange or np.linalg.norm(face - c) > 2:
+                self.through(face, c)
         self.plate(c, u, x, 0.7, 3.8)
         self.line(c + x * 3.8, c + x * 6, self.symbol)
 
