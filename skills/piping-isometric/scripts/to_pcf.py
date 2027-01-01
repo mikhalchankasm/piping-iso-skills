@@ -197,7 +197,7 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 codes = [END[t] for t in iso_parts.valve_ends(it)]
                 symbol = "VR" if it.get("drive") == "relief" else VALVE.get(it.get("kind", "gate"), "VV")
                 skey = symbol + codes[0] if codes[0] == codes[1] else it.get("skey")
-                if not skey:
+                if not skey or symbol == "VR" and it.get("kind", "gate") != "gate":     # no SKEY says it
                     extra.append("COMPONENT-ATTRIBUTE9 ISO-VALVE-KIND=" + it.get("kind", "gate"))
                 comp("VALVE", [x + " " + code for x, code in zip(e, codes)], skey, extra, pos)
             elif it["type"] == "flange":
@@ -217,6 +217,8 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 comp("REDUCER-" + ("ECCENTRIC" if it.get("ecc") else "CONCENTRIC"), [end(point(x), y, "BW") for x, y in zip((a, b), pair)],
                      "REBW" if it.get("ecc") else "RCBW", mark, pos)
             else:
+                if it["type"] == "bellows":
+                    extra.append("COMPONENT-ATTRIBUTE9 ISO-ITEM=bellows")
                 comp("MISC-COMPONENT", e, None, extra, pos)
         pipe(t, stop, loose or g["b"] in assumed)
     for n, e in iso.ends.items():

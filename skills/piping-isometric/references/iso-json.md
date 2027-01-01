@@ -120,6 +120,7 @@ These settings live at the top level. Defaults include chained support dimension
 | `specification` | `true` adds the grouped bill of materials on the right and a final Group column in the parts CSV. Default `false`. |
 | `pipe_pos` | Pipe material position for the line. A leg can override it, including for a different material of the same DN, and so can `pos` on one of its `pieces`. Use distinct positions for different sizes. |
 | `dot_grid` | `true` for a light 5 mm isometric dot grid on layer `ISO_GRID`. Default `false`. |
+| `symbols` | `common` (default) or `gost`: valves, flanged and threaded joints, reducers, caps, orifices, bellows, guide and sliding supports after GOST 21.205-2016 and GOST 2.784-96. A note on the sheet names the standards. See [symbols](#symbols-after-gost). |
 | `piece_label` | `length` (default) prints `<3> L=6805`, `plain` prints `<3> 6805`, `number` prints `<3>` and adds a separate cut table on the sheet. All three keep the cuts CSV when cuts are known. |
 | `dimensions.text` | `inline` (default) leaves a gap for the value. `above` keeps a continuous line with the value above it. |
 | `dimensions.rounding` | Optional object with `step` in whole mm, `mode` and `highlight`. Omit for the original precision. See [rounding](#rounding). |
@@ -140,6 +141,16 @@ Use `kind: "bearing"` for a confirmed bearing surface with unknown restraint. It
 Support dimensions use layer `ISO_DIM_SUPPORT`. The origin is the start of the straight run in the direction of its first listed leg. Follow the straight continuation through a tee, restart at a bend, branch or a leg with dimensions disabled. For axes at 200, 650 and 950 mm, the chain reads 200, 450, 300 while the baseline reads 200, 650, 950. On a single leg, a complete `read` chain matching these axes also keeps its last interval to the end. The `overall` setting hides support dimensions in both modes.
 
 The optional `support_id` is a unique string per support axis. Unnamed supports receive route-order IDs before splitting. To retain the same tag after changing the route, supply the ID explicitly. The separate `*_supports.csv` contains all axes, including those with `dim: false`. Its station is measured from the listed leg start, local to that fragment on individual sheets. Both the local and full-line schedules use the same model coordinates, member IDs, quantities and owning sheet. For sketches without a model origin the coordinates are relative to the drawing origin. See [references.json](../../../examples/books/references.json).
+
+### Symbols after GOST
+
+`"symbols": "gost"` changes the picture only; dimensions, welds, cuts and lists stay the same. See [gost.json](../../../examples/gost.json); `python iso_symbols.py out en gost` draws every symbol.
+
+- Check valve: the flow goes from the white half to the black one, so the **outlet** is filled. In the common set the inlet is filled. Both follow `flow` of the leg; without it the flow runs from `from` to `to`.
+- Gate valve: a bar through the middle. Stop valve: two plain triangles. Plug and three-way valve: a dot. Ball valve: a circle. Butterfly valve: a rectangle with a disc. Safety valve (`drive: relief`): a spring.
+- Flanged joint: two bars, one from each side. A single flange is one bar.
+- Reducer: a triangle pointing to the small end. An eccentric one has a side along the pipe; this is our choice, the standards show only the general symbol.
+- Not in these standards and drawn as in the common set: socket weld, clamp, `bearing`, olet, box, weld dots. A needle valve is drawn as a stop valve.
 
 ### Port geometry
 

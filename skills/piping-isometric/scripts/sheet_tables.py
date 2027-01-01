@@ -121,6 +121,8 @@ class Tables(Bill):
             out.append(w[{"plain": "legend_plain", "number": "legend_number"}.get(self.piece_label, "legend")])
             if (self.spec or d.get("materials")) and self.has_positions():
                 out[-1] += " " + w["pos" if self.spec or "rows" in self.bill else "pos_file"]
+        if d.get("symbols") == "gost" and d.get("legend", True):
+            out.append(w["gost"])
         if d.get("field_welds"):
             out.append(w["field"])
         if self.bill.get("see"):

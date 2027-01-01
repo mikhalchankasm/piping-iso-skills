@@ -24,6 +24,7 @@ WORDS = {
                     "painting": "Painting", "ndt": "NDT", "pwht": "Heat treatment", "category": "Category", "material": "Material", "pid": "P&ID",
                     "project": "Project", "area": "Area", "unit": "Unit", "client": "Client", "company": "Company", "stage": "Stage",
                     "revision": "Revision", "date": "Date", "drawn": "Drawn", "checked": "Checked", "approved": "Approved"},
+           "gost": "Symbols of valves, joints and supports: GOST 21.205-2016, GOST 2.784-96.",
            "field": "Crossed dot - field weld.", "fields": {"field": "field", "shop": "shop", "head": "Made in"},
            "cuts": "CUT LIST", "cuts_head": ("Piece", "DN", "Cut length, mm")},
     "ru": {"weld": "Ш", "legend": "Ш — сварные швы по ходу трубы. <n> L — отрезок трубы и длина реза, мм. Длины на листе не в масштабе.",
@@ -49,6 +50,7 @@ WORDS = {
                     "painting": "Окраска", "ndt": "Контроль швов", "pwht": "Термообработка", "category": "Категория", "material": "Материал", "pid": "Схема",
                     "project": "Проект", "area": "Участок", "unit": "Установка", "client": "Заказчик", "company": "Организация", "stage": "Стадия",
                     "revision": "Ревизия", "date": "Дата", "drawn": "Разработал", "checked": "Проверил", "approved": "Утвердил"},
+           "gost": "Обозначения арматуры, соединений и опор по ГОСТ 21.205-2016 и ГОСТ 2.784-96.",
            "field": "Точка с крестом — монтажный шов.", "fields": {"field": "монтажный", "shop": "заводской", "head": "Вид шва"},
            "cuts": "ВЕДОМОСТЬ РЕЗОВ", "cuts_head": ("Отрезок", "DN", "Длина реза, мм")},
 }

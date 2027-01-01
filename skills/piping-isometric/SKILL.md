@@ -64,7 +64,7 @@ Check `alternatives` and `support_breaks` in the book report. For a revision wit
 
 - *Too tight, overlaps reported*: a larger sheet (`"sheet": [594, 420]`) or a book: `iso_run.py line.json --auto-sheets 2`.
 - *Pipes cross*: the script stretches legs to separate them; where it cannot, the rear pipe is interrupted. Another `view` often helps (`"view": {"x": "down-right", "y": "up-right"}`).
-- *A symbol is missing*: use `"type": "box"` with a text label. All symbols: `python <skill>/scripts/iso_symbols.py out`.
+- *A symbol is missing*: use `"type": "box"` with a text label. All symbols: `python <skill>/scripts/iso_symbols.py out`. Symbols after GOST: `"symbols": "gost"`, for a user who asks for GOST or sends a Russian drawing made to it.
 
 ## Other scripts
 

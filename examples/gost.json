@@ -1,0 +1,27 @@
+{
+  "title": "DN100  /  Обозначения по ГОСТ",
+  "lang": "ru", "dn": 100, "elbow": 150, "tee": 105, "symbols": "gost",
+  "piece_label": "plain", "dimensions": {"text": "above"},
+  "legs": [
+    {"from": "A", "to": "B", "go": "E", "len": 3600, "flow": 1, "items": [
+      {"type": "flange", "at": 26, "len": 52, "face": "a"},
+      {"type": "flange", "at": 1174, "len": 52, "face": "b"},
+      {"type": "valve", "kind": "gate", "at": 1314.5, "len": 229, "text": ["Задвижка ЗД-1"]},
+      {"type": "flange", "at": 1455, "len": 52, "face": "a"},
+      {"type": "support", "kind": "guide", "at": 2900, "text": ["Направляющая"]}]},
+    {"from": "B", "to": "C", "go": "U", "len": 2400, "flow": 1, "items": [
+      {"type": "valve", "kind": "check", "ends": "bw", "at": 1200, "len": 300, "text": ["Обратный клапан КО-1"]}]},
+    {"from": "C", "to": "T", "go": "N", "len": 3000, "flow": 1, "items": [
+      {"type": "support", "kind": "anchor", "at": 800, "text": ["Неподвижная"]},
+      {"type": "bellows", "at": 1700, "len": 300, "text": ["Компенсатор"]}]},
+    {"from": "T", "to": "D", "go": "N", "len": 3200, "flow": 1, "items": [
+      {"type": "reducer", "at": 700, "len": 102, "big": "a", "ecc": true, "flat": "bottom", "dn": [100, 50], "text": ["DN100x50"]},
+      {"type": "valve", "kind": "ball", "ends": "threaded", "at": 1500, "len": 150, "text": ["Кран шаровой"]},
+      {"type": "support", "kind": "rest", "at": 2200, "text": ["Скользящая"]},
+      {"type": "cap", "at": 3168, "len": 64, "text": ["Заглушка"]}]},
+    {"from": "T", "to": "F", "go": "E", "len": 2600, "flow": 1, "items": [
+      {"type": "valve", "kind": "globe", "ends": "bw", "drive": "relief", "at": 1100, "len": 250, "text": ["Предохранительный клапан ПК-1"]},
+      {"type": "valve", "kind": "butterfly", "ends": "bw", "drive": "actuator", "at": 2000.5, "len": 127, "text": ["Затвор с приводом"]}]}
+  ],
+  "ends": {"A": {"type": "open", "text": ["Вход"]}, "D": {"type": "cap"}, "F": {"type": "open", "text": ["Сброс"]}}
+}

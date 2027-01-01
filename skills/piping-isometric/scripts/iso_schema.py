@@ -60,7 +60,7 @@ LINE = {
     "weld_prefix": STR, "weld_from": INT, "weld_names": many(NAME), "weld_numbers": FLAG,
     "specification": FLAG, "piece_label": one("length", "plain", "number"), "dimensions": OBJ, "support_tags": FLAG,
     "field_welds": many(NAME), "slope": one("decimal", "percent", "ratio", "none"), "skew": one("hatch", "none"),
-    "crossing": one("rear", "none"),
+    "crossing": one("rear", "none"), "symbols": one("common", "gost"),
     "book": OBJ, "reference_pipe_mm": LENGTH, "info": OBJ, "template": either(STR, OBJ),
     # written by the importers and by the book of sheets
     "id": STR, "sheet_number": INT, "sheet_label": STR, "sheets": INT, "line_title": STR, "line_positions": OBJ, "bill": OBJ,

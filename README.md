@@ -89,7 +89,7 @@ Skewed pipe shows the plane it lies in, a slope its sign and value, field welds 
 - A sketch is read by the agent, not by the script. Give it chained *and* overall dimensions or elevations, so that there is something to check against.
 - STEP needs exact geometry. Select one connected route per line. Use `--traverses` to specify multiple selections and shared steel. Tested on synthetic geometry.
 - PCF: geometry, sizes, component types, tags, materials, gaskets, bolts and caps. Insulation and weld records are not read. Export is tested by reading it back. AutoCAD Plant 3D 2027 imported seven of eight test files but creates no gaskets or bolts from them, and its import fails at any eccentric reducer we tried, also in a changed Autodesk sample.
-- Symbols follow common practice, not one particular standard.
+- Symbols follow common practice. `"symbols": "gost"` draws them after GOST 21.205-2016 and GOST 2.784-96 ([example](examples/gost.json)); what those standards lack keeps the common symbol. Other national standards are not included.
 
 ## Your data
 

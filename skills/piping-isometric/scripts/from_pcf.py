@@ -232,6 +232,8 @@ def convert(path, lang="en"):
         t, skey = TYPE[k], (a.get("SKEY") or [""])[0].upper()
         e = [pt(x) for x in a.get("END-POINT", [])]
         c = pt((a.get("CENTRE-POINT") or a.get("CO-ORDS") or ["0 0 0"])[0])[0]
+        if t == "box" and "ISO-ITEM=bellows" in a.get("COMPONENT-ATTRIBUTE9", []):      # written by to_pcf.py
+            t = "bellows"
         p = {"type": t, "name": skey or k, "dn": e[0][1] if e else None}
         for attr in a.get("COMPONENT-ATTRIBUTE7", []):
             if attr.startswith("ISO-APPROXIMATE="):                   # written by to_pcf.py
@@ -297,13 +299,13 @@ def convert(path, lang="en"):
                 code = (a.get("BOLT-ITEM-CODE") or [None])[0]
                 bolts.append({"c": p["q"], "master": None, "bolts": bolt_data(a, kbolt),
                               "material": (code, desc.get(code) or (a.get("BOLT-ITEM-DESCRIPTION") or [""])[0], None)})
-            if t in ("valve", "box", "cap", "orifice"):
+            if t in ("valve", "box", "bellows", "cap", "orifice"):
                 p["text"] = [x for x in (tag, about) if x] or ([k.title()] if t == "box" else [])
                 p["ends"] = ENDS.get(skey[2:4], "bw" if t == "cap" else "flanged")
             if t == "valve":
                 p["kind"] = "3way" if k == "VALVE-3WAY" else KIND.get(skey[:2], "gate")
                 for attr in a.get("COMPONENT-ATTRIBUTE9", []):
-                    if not skey and attr.startswith("ISO-VALVE-KIND="):
+                    if skey[:2] in ("", "VR") and attr.startswith("ISO-VALVE-KIND="):
                         p["kind"] = attr.split("=", 1)[1]
                 codes = [row.split()[-1].upper() for row in a.get("END-POINT", [])]
                 if len(codes) == 2 and codes[0] == codes[1] and codes[0] in ENDS:
@@ -397,7 +399,7 @@ def join(parts, bolts, owner, mats, ru):
         def near(p):
             """Ends of a part at this joint: (end, face of the joint it touches)."""
             return [(k, x) for k in ("p", "q") for x in (0, 1) if math_close(p.get(k), j["at"][x])]
-        hosts = [(p, *near(p)[0]) for p in out if p["type"] in ("flange", "valve", "box", "orifice") and near(p)]
+        hosts = [(p, *near(p)[0]) for p in out if p["type"] in ("flange", "valve", "box", "bellows", "orifice") and near(p)]
         flange = next((h for h in hosts if h[0]["type"] == "flange" and "joint" not in h[0]), None)
         host = flange or (hosts[0] if hosts else None)
         thick = math.dist(*j["at"])

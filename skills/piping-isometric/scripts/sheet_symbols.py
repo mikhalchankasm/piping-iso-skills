@@ -1,4 +1,4 @@
-"""Symbols of the components, one method per item type."""
+"""Symbols of the components in common use, one method per item type. sheet_gost.py has those of GOST."""
 import math
 
 import iso_parts
@@ -15,6 +15,15 @@ class Symbols:
         self.poly(q, self.symbol)
         self.sym("sym", q)
 
+    @property
+    def gost(self):
+        return self.iso.d.get("symbols") == "gost"
+
+    def draw_item(self, g, it, c, x):
+        """The symbol of the chosen set; what the standard does not have keeps its common symbol."""
+        own = getattr(self, "gost_" + it["type"], None) if self.gost else None
+        (own or getattr(self, "s_" + it["type"]))(g, it, c, g["u"], x)
+
     def s_valve(self, g, it, c, u, x):
         """Flanged / welded valve between its two faces: [flange][body][flange], stem towards the operator."""
         a, b = self.P(g, it["s"][0]), self.P(g, it["s"][1])
@@ -24,14 +33,29 @@ class Symbols:
             if ends == "flanged":
                 self.line(f - x * FLANGE_H, f + x * FLANGE_H, self.symbol)
             elif ends in ("sw", "threaded"):
-                self.line(f - x * 1.5, f + x * 1.5, self.symbol)
+                self.socket(f, u, x, ends)
             else:
                 self.weld_at(f, g, t)
         fa, fb = a + u * pad, b - u * pad
         h = 2.9
         A, B = [fa - x * h, fa + x * h], [fb - x * h, fb + x * h]
+        if g["g"].get("flow") == -1:                           # A is where the flow comes in
+            A, B = B, A
         k = it.get("kind", "gate")
         mid = (fa + fb) / 2
+        (self.gost_body if self.gost else self.valve_body)(k, it, A, B, mid, u, x)
+        self.sym("sym", [A[0], B[0], B[1], A[1]])
+        self.stem(g, it, k, mid, u)
+
+    def socket(self, f, u, x, ends):
+        if self.gost and ends == "threaded":                   # a coupling: a dash on each side of the pipe
+            for s in (1, -1):
+                self.line(f - u * 1.2 + x * s, f + u * 1.2 + x * s, self.symbol)
+        else:
+            self.line(f - x * 1.5, f + x * 1.5, self.symbol)
+
+    def valve_body(self, k, it, A, B, mid, u, x):
+        """A: two corners where the flow comes in, B: where it leaves."""
         if k == "butterfly":
             self.line(A[0], A[1], self.symbol); self.line(B[0], B[1], self.symbol)
             self.line(A[0], B[1], self.symbol); self.dot(mid, 0.7, self.symbol)
@@ -47,23 +71,34 @@ class Symbols:
             if k == "plug":
                 self.poly(box_poly(mid, 2.4, 2.4), self.symbol, fill=True)
             if k == "3way":
-                self.poly([mid, mid - V(0, 5.4) - u * 2.4, mid - V(0, 5.4) + u * 2.4], self.symbol)
-                self.sym("sym", [mid, mid - V(0, 5.4) - u * 2.4, mid - V(0, 5.4) + u * 2.4])
+                self.third(mid, u, x)
             if k == "globe":
                 self.dot(mid, 1.0, self.symbol)
             if k == "ball":
                 self.msp.add_circle(tuple(mid), 1.45, dxfattribs={"layer": self.symbol})
-        self.sym("sym", [A[0], B[0], B[1], A[1]])
+
+    def third(self, mid, u, x):
+        """The third way of a valve, to the side of the pipe."""
+        q = [mid, mid - x * 5.4 - u * 2.4, mid - x * 5.4 + u * 2.4]
+        self.poly(q, self.symbol)
+        self.sym("sym", q)
+
+    def stem(self, g, it, k, mid, u):
         o = it.get("operator", "U" if 2 not in g["axes"] else "E")
         if k != "check" and o:
             up = unit(sum(GO[o][n] * self.iso.ax[n] for n in range(3)))
             bar = self.iso.ax[1] if abs(u.dot(self.iso.ax[1])) < 0.9 else self.iso.ax[0]
             top = mid + up * 6.2
-            self.line(mid + up * (1.45 if k == "ball" else 0), top, self.symbol, LW_BOX)
+            low = mid + up * (1.45 if k == "ball" and not (self.gost and it.get("drive") == "relief") else 0)
+            if self.gost and it.get("drive") == "relief":
+                self.spring(low, top, up, bar)
+                self.sym("sym", seg_poly(mid, top + up * 2.6, 1.2))
+                return
+            self.line(low, top, self.symbol, LW_BOX)
             if it.get("drive") == "relief":
                 for q in (3.2, 4.2, 5.2):
                     self.line(mid + up * q - u * 1.3, mid + up * (q + .8) + u * 1.3, self.symbol, LW_BOX)
-            elif k == "needle":
+            elif k == "needle" and not self.gost:
                 q = [mid + up * 4.6, top + up * 1.2 - bar * 1.7, top + up * 1.2 + bar * 1.7]
                 self.poly(q, self.symbol)
                 self.sym("sym", q)
@@ -129,6 +164,8 @@ class Symbols:
 
     def s_cap(self, g, it, c, u, x):
         s = 1 if it["at"] > g["L"] / 2 else -1
+        if it.get("len"):                                      # the pipe ends where the cap begins
+            c = self.P(g, it["s"][0 if s > 0 else 1])
         self.msp.add_ellipse(tuple(c), tuple(x * 2.0), 0.7, dxfattribs={"layer": self.symbol},
                              start_param=math.pi if s * (x[0] * u[1] - x[1] * u[0]) < 0 else 0,
                              end_param=2 * math.pi if s * (x[0] * u[1] - x[1] * u[0]) < 0 else math.pi)

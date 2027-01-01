@@ -9,13 +9,14 @@ from iso_line import V, unit
 from iso_paper import LW_PIPE, LW_SYM, LW_THIN, Paper, box_poly, meet, seg_poly
 from iso_template import Template, choose, free_box, values
 from sheet_dims import Rows
+from sheet_gost import Gost
 from sheet_labels import Labels
 from sheet_skew import Skew
 from sheet_symbols import Symbols
 from sheet_tables import Tables
 
 
-class Sheet(Symbols, Skew, Rows, Labels, Tables, Canvas):
+class Sheet(Symbols, Gost, Skew, Rows, Labels, Tables, Canvas):
     def __init__(self, iso, size=None):
         """size: of the paper; without it that of the template, or A3."""
         spec = choose(iso.d.get("template"))
@@ -84,7 +85,8 @@ class Sheet(Symbols, Skew, Rows, Labels, Tables, Canvas):
         self.weld_dots = {}
         for g in iso.legs:
             own = f"leg{g['i']}"
-            cuts = [(it["s"], it) for it in g["items"] if it["type"] in ("valve", "reducer", "flange", "bellows", "box")]
+            cuts = [(it["s"], it) for it in g["items"] if it["type"] in ("valve", "reducer", "flange", "bellows", "box")
+                    or it["type"] == "cap" and it.get("len")]
             t = 0.0
             for (a, b), it in sorted(cuts, key=lambda c: c[0][0]) + [((g["L"], g["L"]), None)]:
                 pa, pb = self.P(g, t), self.P(g, a)
@@ -97,7 +99,7 @@ class Sheet(Symbols, Skew, Rows, Labels, Tables, Canvas):
             for it in g["items"]:
                 if self.spec:
                     self.symbol = iso_parts.layer(it["type"])
-                getattr(self, "s_" + it["type"])(g, it, self.P(g, it["at"]), g["u"], self.cross(g))
+                self.draw_item(g, it, self.P(g, it["at"]), self.cross(g))
             self.symbol = "ISO_SYMBOL"
         for g in iso.legs:
             for end, s in (("a", 0), ("b", 1)):
@@ -229,9 +231,11 @@ class Sheet(Symbols, Skew, Rows, Labels, Tables, Canvas):
                 self.paper.add("sym", "pipe", seg_poly(p, p + u * 7, 0.4))
                 self.squiggle(p + u * 8, u, self.cross(g))
             elif e["type"] == "cap":
+                if any(it["type"] == "cap" and min(abs(t - g["L"] * s) for t in it["s"]) < 2 for it in g["items"]):
+                    continue                                 # drawn as a part of the leg
                 if self.spec:
                     self.symbol = "ISO_FITTINGS"
-                self.s_cap(g, {"at": g["L"] * s}, p, g["u"], self.cross(g))
+                self.draw_item(g, {"type": "cap", "at": g["L"] * s}, p, self.cross(g))
                 self.symbol = "ISO_SYMBOL"
 
     def flow(self):

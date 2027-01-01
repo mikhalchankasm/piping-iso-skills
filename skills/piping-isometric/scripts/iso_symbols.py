@@ -1,4 +1,4 @@
-"""Sheet of the component symbols iso_draw.py can draw. usage: python iso_symbols.py [out_dir] [en|ru]"""
+"""Sheet of the component symbols iso_draw.py can draw. usage: python iso_symbols.py [out_dir] [en|ru] [gost]"""
 import os
 import sys
 
@@ -20,10 +20,11 @@ OTHER = [({"type": "valve", "kind": "globe", "drive": "actuator"}, "Control valv
          ({"type": "box"}, "Any other part", "Прочая деталь"),
          ({"type": "support", "kind": "guide"}, "Guide", "Опора направляющая"),
          ({"type": "support", "kind": "anchor"}, "Anchor", "Опора неподвижная"),
-         ({"type": "support", "kind": "rest"}, "Rest", "Опора скользящая"), ({"type": "olet"}, "Olet / boss", "Врезка (бобышка)")]
+         ({"type": "support", "kind": "rest"}, "Rest", "Опора скользящая"), ({"type": "olet"}, "Olet / boss", "Врезка (бобышка)"),
+         ({"type": "cap", "at": 1000}, "Cap", "Заглушка")]
 
 
-def main(out_dir="out", lang="en"):
+def main(out_dir="out", lang="en", symbols="common"):
     k_ = 2 if lang == "ru" else 1
     cells = [(c, r, {"type": "valve", "kind": k, "ends": e}, f"{n}" if r == 0 else "") for c, (k, *_n) in enumerate(VALVES) for n in [_n[k_ - 1]]
              for r, (e, *_) in enumerate(ENDS)]
@@ -31,7 +32,7 @@ def main(out_dir="out", lang="en"):
     legs = [{"from": f"a{i}", "to": f"b{i}", "go": "E", "len": 1000, "dim": False,
              "items": [{"at": 500, "len": 300 if it["type"] in ("valve", "reducer", "bellows", "box") else 0, **it}]} for i, (_, _, it, _) in enumerate(cells)]
     pts = {f"{s}{i}": [x, 0, 0] for i in range(len(cells)) for s, x in (("a", 0), ("b", 1000))}
-    sh = Sheet(Iso({"points": pts, "legs": legs, "legend": False, "title": "Component symbols" if k_ == 1 else "Библиотека символов"}))
+    sh = Sheet(Iso({"points": pts, "legs": legs, "legend": False, "symbols": symbols, "title": ("Component symbols" if k_ == 1 else "Библиотека символов") + (", GOST" if k_ == 1 else ", ГОСТ") * (symbols == "gost")}))
     sh.iso.layout(0.4)
     sh.pos = {}
     for i, (c, r, _, name) in enumerate(cells):
@@ -45,11 +46,11 @@ def main(out_dir="out", lang="en"):
     sh.frame()
     sh.draw_pipe()
     os.makedirs(out_dir, exist_ok=True)
-    out = os.path.join(out_dir, "library")
+    out = os.path.join(out_dir, "library" if symbols == "common" else "library_" + symbols)
     sh.doc.saveas(out + ".dxf")
     sh.render(out)
     print(out)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])
