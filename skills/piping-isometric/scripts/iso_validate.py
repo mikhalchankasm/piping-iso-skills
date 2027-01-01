@@ -194,6 +194,27 @@ def quantities(d, iso, err, warn):
             err.append("duplicate piece numbers in cut table")
 
 
+def drawn_straight(iso, warn):
+    """A small deviation is drawn along the axis. A slope gets its mark; anything else must be said here."""
+    for g in iso.legs:
+        gone = np.where(g["v"] == 0, iso.pts[g["b"]] - iso.pts[g["a"]], 0)
+        if iso.slope(g):
+            gone[2] = 0
+        if np.linalg.norm(gone) > max(5, .002 * g["L"]):
+            warn.append(f"leg {g['a']}-{g['b']}: runs {np.linalg.norm(gone):.0f} mm off its axis, drawn straight")
+        if abs(g["g"].get("slope", 0)) >= .2:
+            warn.append(f"leg {g['a']}-{g['b']}: slope is a fraction, 0.003 for 3 mm in a metre")
+        if "slope" in g["g"] and 2 in g["axes"]:
+            warn.append(f"leg {g['a']}-{g['b']}: slope is given, but the leg is drawn inclined")
+
+
+def field_welds(d, iso, err):
+    names = {name for name, _, _ in iso.named_welds()}
+    for name in map(str, d.get("field_welds", [])):
+        if name not in names:
+            err.append(f"field_welds: no weld {name}; known: {', '.join(list(sorted(names))[:12])}")
+
+
 def connected(iso, warn):
     seen, todo = set(), [iso.legs[0]["a"]]
     while todo:
@@ -227,12 +248,14 @@ def check(d, tol=2.0):
     info = source_levels(d, iso, tol, err)
     collisions(d, iso, warn)
     quantities(d, iso, err, warn)
+    drawn_straight(iso, warn)
+    field_welds(d, iso, err)
     connected(iso, warn)
     checks = sum(bool(g.get("read")) for g in d["legs"]) + sum(1 for e in info.values() if e.get("xyz") or e.get("elev") is not None)
     if not checks and not d.get("points"):
         warn.append("nothing to verify the dimensions with: add read, elev or xyz from the source")
     if len(d["legs"]) > 25 or math.fsum(len(g["items"]) for g in iso.legs) > 45:
-        warn.append("a lot for one sheet: consider iso_split.py")
+        warn.append("a lot for one sheet: consider a book of sheets, iso_run.py --auto-sheets 2")
     return err, warn
 
 

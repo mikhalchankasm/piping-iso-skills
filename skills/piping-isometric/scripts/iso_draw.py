@@ -19,10 +19,10 @@ from iso_sheet import Sheet
 def draw(data, out):
     """Draw one sheet to out.dxf/.pdf/.png; returns a short report."""
     iso = Iso(data)
-    sh = Sheet(iso, tuple(data.get("sheet", (420, 297))))
+    sh = Sheet(iso, tuple(data["sheet"]) if data.get("sheet") else None)
     bad = sh.build(out)
     return {"legs": len(iso.legs), "labels": len(sh.labels), "welds": sh.n_welds, "crossing": iso.crossed,
-            "touching": bad, "crowded": sum(1 for lb in sh.labels if lb["cost"] > 250), "weld_list": sh.weld_list}
+            "touching": bad, "crowded": sum(1 for lb in sh.labels if lb["cost"] > 250), "weld_list": sh.weld_list, "remarks": sh.remarks}
 
 
 def main():

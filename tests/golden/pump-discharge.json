@@ -38,7 +38,7 @@
     ["ISO_TEXT", "NRV-101", 194.4, 95.1],
     ["ISO_TEXT", "Nozzle N2, DN80", 201.3, 49.0],
     ["ISO_TEXT", "UP", 37.0, 277.0],
-    ["ISO_TEXT", "W - welds along the route. <n> L - pipe piece and its cut length, mm. Not to scale. Numbers in boxes: see the parts list.", 119.3, 16.0],
+    ["ISO_TEXT", "W - welds along the route. <n> L - pipe piece and its cut length, mm. Not to scale. Numbers in boxes: see the separate parts list.", 127.4, 16.0],
     ["ISO_TEXT", "W1", 182.8, 66.8],
     ["ISO_TEXT", "W10", 183.3, 205.0],
     ["ISO_TEXT", "W11", 179.0, 212.5],

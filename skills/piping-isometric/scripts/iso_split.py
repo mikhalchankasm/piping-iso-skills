@@ -1,4 +1,6 @@
-"""Split a long line into two sheets at a node, with continuation notes on both.
+"""Split a long line into two descriptions at a joint of two straight legs, with continuation notes on both.
+
+To issue a line on several sheets use a book instead: iso_run.py line.json --split W4 (or --auto-sheets 2).
 
 usage: python iso_split.py line.json --at N7 [-o folder]      -> line_1.json, line_2.json
 """
@@ -14,7 +16,11 @@ from iso_line import Line
 def split(d, node):
     iso = Line(d)
     if node not in iso.at or len(iso.at[node]) != 2:
-        raise SystemExit(f"{node}: split at an elbow or between two legs, not at a tee or a free end")
+        raise SystemExit(f"{node}: split between two legs, not at a tee or a free end")
+    if iso.corner(node):                                     # neither half could own the elbow: it and its welds would vanish
+        near = [w for w, g, s in iso.named_welds() if isinstance(s, str) and g[s] == node]
+        raise SystemExit(f"{node} is an elbow and cannot be cut in two. Split at a weld: iso_run.py line.json --split {(near or ['W1'])[0]}")
+    names = {(g["i"], s): name for name, g, s in iso.named_welds()}
     first = d.get("start") or d["legs"][0]["from"]
     if first == node:
         first = d["legs"][0]["from"]
@@ -39,7 +45,9 @@ def split(d, node):
             q[k] = {n: v for n, v in q.get(k, {}).items() if n in used}
         xyz = [f"{a} {v:.0f}" for a, v in zip("XYZ" if ru else "ENU", iso.pts[node])]
         q["ends"][node] = {"type": "cont", "text": [("ПРОДОЛЖЕНИЕ НА ЛИСТЕ " if ru else "CONTINUES ON SHEET ") + str(2 - no), *xyz]}
-        q["start"] = d.get("start") if no == 0 else node
+        q["start"] = first if no == 0 else node
+        kept = [i for i in range(len(iso.legs)) if (i in side) != bool(no)]
+        q["weld_names"] = [names[kept[g["i"]], s] for g, s in Line(q).weld_stations() if (kept[g["i"]], s) in names]
         q["title"] = f"{d.get('title', '')}   {'лист' if ru else 'sheet'} {no + 1}/2".strip()
         out.append(q)
     return out

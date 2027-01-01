@@ -79,35 +79,41 @@ def main():
     if a.overview:
         if a.split or a.auto_sheets or a.a0:
             ap.error("use --overview separately from book options")
-        data = iso_book.overview(data, a.paper or "A3")
+        data = iso_book.overview(data, a.paper)
         out += "_overview"
     elif a.split or "book" in data or a.auto_sheets is not None or a.a0:
         explicit = a.split or a.auto_sheets is not None
         try:
             result = iso_book.release(data, out, (a.split or []) if explicit else options.get("welds", []),
-                                      a.paper or options.get("paper", "A3"),
+                                      a.paper or options.get("paper"),
                                       a.auto_sheets if explicit else options.get("count"), a.a0 or options.get("a0", False))
         except ValueError as exc:
             ap.error(str(exc))
         for warning in result["warnings"]:
             if warning not in warn:
                 print("warning:", warning)
-        print("Transitions:", ", ".join(link["weld"] for link in result["transitions"]))
+        if result["transitions"]:
+            print("Transitions:", ", ".join(link["weld"] for link in result["transitions"]))
         if a.source:
             try:
-                for i in range(1, len(result["sheets"]) + 1):
-                    stem = os.path.join(out + "_sheets", f"{os.path.basename(out)}-{i:02d}")
+                for sheet in result["sheets"]:
+                    stem = os.path.join(out + "_sheets", sheet["file"])
                     compare(a.source, stem + ".png", stem + "_compare.png")
             except OSError as exc:
                 print(f"no comparison: {exc}")
-        print(f"{out}.pdf: {len(result['sheets'])} sheets, {result['welds']} welds, "
+        print(f"{out}.pdf: {len(result['sheets']) + len(result['plain_sheets'])} sheets, {result['welds']} welds, "
               f"{result['cuts']} cuts. Report: {out}_check.json")
         if not result["clean"]:
             sys.exit("Check the reported drawing conflicts before use.")
         return
     if a.paper:
         data["sheet"] = iso_book.PAPER[a.paper]
-    r = iso_draw.draw(data, out)
+    try:
+        r = iso_draw.draw(data, out)
+    except ValueError as exc:                                    # the template
+        ap.error(str(exc))
+    for w in r["remarks"]:
+        print("warning:", w)
     files = [out + e for e in (".dxf", ".pdf", ".png")] + iso_lists.write(data, out, r["weld_list"])
     _, pairs, struck = iso_check.check(out + ".dxf")
     if a.source:
@@ -121,7 +127,7 @@ def main():
     for p in pairs + struck:
         print("   overlap:", p)
     if pairs or struck:
-        print("Sheet is too tight: use a larger sheet or iso_split.py.")
+        print("Sheet is too tight: use a larger sheet or a book, --auto-sheets 2.")
         sys.exit(1)
 
 

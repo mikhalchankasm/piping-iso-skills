@@ -272,7 +272,7 @@ def release(data, out, paper=None):
     for i, (name, line) in enumerate(lines.items(), 1):
         stem = str(folder / f"{base.name}-L{i:02d}")
         book = line.get("book", {})
-        size = paper or book.get("paper", "A3")
+        size = paper or book.get("paper")
         if book:
             report = iso_book.release(line, stem, book.get("welds", []), size, book.get("count"), book.get("a0", False))
             for w in report["warnings"]:
@@ -280,13 +280,14 @@ def release(data, out, paper=None):
                     warnings.append(f"{name}: {w}")
             sheets = report["sheets"]
         else:
-            line["sheet"] = iso_book.PAPER[size]
+            line["sheet"] = iso_book.sheet_size(line, size)
             model = Line(line)
             line["weld_names"] = [name for name, _, _ in model.named_welds()]
             sheets = [iso_book.layout(line, stem)]
-        for j, sheet in enumerate(sheets, 1):
+            warnings += [f"{name}: {r}" for r in sheets[0].pop("remarks")]
+        for sheet in sheets:
             for tag in sheet["supports"]:
-                owners[name, tag] = j
+                owners[name, tag] = sheet["sheet"]
         reports[name] = sheets
         files.append((name, stem + ".pdf"))
     sections = []

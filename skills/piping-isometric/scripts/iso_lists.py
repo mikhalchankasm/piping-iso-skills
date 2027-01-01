@@ -56,9 +56,13 @@ def write(data, out, weld_list=None, *, support_sheets=None):
     if weld_list is None:
         weld_list = iso.weld_list()
     rows = {"welds": [(t, a, b, head["elbow"] if s is None else s) for t, a, b, s in weld_list]}
+    heads = dict(head)
+    if data.get("field_welds"):
+        words, site = iso.words["fields"], set(map(str, data["field_welds"]))
+        heads["welds"] = head["welds"] + [words["head"]]
+        rows["welds"] = [(*r, words["field" if r[0] in site else "shop"]) for r in rows["welds"]]
     rows["cuts"] = iso_parts.cuts(iso)
     parts = iso_parts.collect(iso)
-    heads = dict(head)
     if data.get("specification"):
         heads["parts"] = head["parts"] + ["Раздел" if data.get("lang") == "ru" else "Group"]
         rows["parts"] = [(p.pos, p.kind, p.text, p.qty, p.group) for p in parts]

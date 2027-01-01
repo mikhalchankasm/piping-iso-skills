@@ -1,33 +1,44 @@
 """One sheet: the pipe line work, and the order in which everything is put down."""
+import math
+
 import iso_parts
 import numpy as np
 from iso_canvas import Canvas
 from iso_layout import ELBOW
 from iso_line import V, unit
 from iso_paper import LW_PIPE, LW_SYM, LW_THIN, Paper, box_poly, meet, seg_poly
+from iso_template import Template, choose, free_box, values
 from sheet_dims import Rows
 from sheet_labels import Labels
+from sheet_skew import Skew
 from sheet_symbols import Symbols
 from sheet_tables import Tables
 
 
-class Sheet(Symbols, Rows, Labels, Tables, Canvas):
-    def __init__(self, iso, size=(420, 297), margin=10):
-        super().__init__(size, iso.above, iso.highlight)
+class Sheet(Symbols, Skew, Rows, Labels, Tables, Canvas):
+    def __init__(self, iso, size=None):
+        """size: of the paper; without it that of the template, or A3."""
+        spec = choose(iso.d.get("template"))
+        template = Template(spec) if spec else None
+        size = tuple(size or (template.size if template else (420, 297)))
+        super().__init__(size, iso.above, iso.highlight, template, values({**iso.d, "sheet": size}))
         self.iso = iso
-        W, H = size
-        self.area = (margin + 3, margin + 3, W - margin - 3, H - margin - 3)
+        x0, y0, x1, y1 = self.box
+        self.area = (x0 + 3, y0 + 3, x1 - 3, y1 - 3)
         self.spec = bool(iso.d.get("specification"))
         self.symbol = "ISO_SYMBOL"
         self.piece_label = iso.d.get("piece_label", "length")
         self.cut_rows = iso_parts.cuts(iso) if self.piece_label == "number" else []
-        self.table_top = H - 16
-        if self.spec or self.cut_rows:
-            self.table_width = 112
-            self.area = (*self.area[:2], W - margin - self.table_width - 12, self.area[3])
-            if self.area[2] - self.area[0] <= 2 * iso.d.get("side", 52) + 30:
+        self.bill = iso.d.get("bill", {})                       # given by the book of sheets
+        self.bill_rest = []                                     # rows that go on to another sheet
+        self.table = None
+        if self.spec and self.bill.get("rows") != [] or self.cut_rows:
+            self.table = self.table_place()
+            if self.free[2] - self.free[0] <= 2 * iso.d.get("side", 52) + 30:
                 raise SystemExit("Not enough room for the specification. Use a wider sheet.")
         self.paper = Paper(self.area)
+        for x0, y0, x1, y1 in self.zones:
+            self.paper.add("template", "sym", box_poly(((x0 + x1) / 2, (y0 + y1) / 2), x1 - x0, y1 - y0))
         doc = self.doc
         if self.spec:
             doc.layers.add("ISO_SPEC", lineweight=LW_THIN)
@@ -39,10 +50,15 @@ class Sheet(Symbols, Rows, Labels, Tables, Canvas):
         self.labels = []
         self.pipe_lines, self.leaders = [], []
 
+    @property
+    def free(self):
+        """The part of the area where the pipe, the notes and the north arrow go."""
+        return free_box(self.area, self.zones) if self.zones else self.area
+
     # -- pipe
     def place(self):
         iso = self.iso
-        x0, y0, x1, y1 = self.area
+        x0, y0, x1, y1 = self.free
         room = (x1 - x0 - 2 * self.iso.d.get("side", 52), y1 - y0 - 2 * 36)
         pos = iso.fit(*room)
         p = np.array(list(pos.values()))
@@ -139,6 +155,8 @@ class Sheet(Symbols, Rows, Labels, Tables, Canvas):
 
     def broken(self, g, pa, pb, gap=2.4):
         """A pipe that passes behind another one is interrupted there."""
+        if self.iso.d.get("crossing") == "none":
+            return [(pa, pb)]
         ax = np.array(self.iso.ax).T                                  # 2 x 3; its null space is the viewing direction
         d = np.linalg.svd(ax)[2][2]
         d = d if d[2] > 0 else -d
@@ -185,6 +203,17 @@ class Sheet(Symbols, Rows, Labels, Tables, Canvas):
             if (g["i"], w) not in self.weld_dots:
                 self.weld_at(self.P(g, w), g, w)
 
+    def cross_field_welds(self):
+        """A field weld has a cross through its dot; the notes explain it."""
+        site = set(map(str, self.iso.d.get("field_welds", [])))
+        for name, g, s in self.iso.named_welds() if site else ():
+            if name in site:
+                c, u = self.weld_dots[g["i"], s], g["u"]
+                for turn in (math.pi / 4, -math.pi / 4):
+                    v = V(u[0] * math.cos(turn) - u[1] * math.sin(turn), u[0] * math.sin(turn) + u[1] * math.cos(turn)) * 1.9
+                    self.line(c - v, c + v, "ISO_WELD", LW_SYM)
+                    self.paper.add("weld", "dot", seg_poly(c - v, c + v, .2))
+
     def weld_order(self):
         """Weld dots along the route, walking from the start of the line."""
         return [(self.weld_dots[g["i"], s], g, None if isinstance(s, str) else s)
@@ -228,19 +257,22 @@ class Sheet(Symbols, Rows, Labels, Tables, Canvas):
         if self.iso.d.get("dot_grid"):
             self.dot_grid()
         self.frame()
-        if self.spec:
+        if self.spec and self.bill.get("rows") != []:
             self.specification()
         if self.cut_rows:
             self.cut_table()
         self.north()
         self.place()
+        self.skew_planes()
         self.draw_pipe()
         self.draw_welds()
+        self.cross_field_welds()
         self.draw_ends()
         self.flow()
         self.dimensions()
         self.annotate()
         self.place_labels()
+        self.hatch_planes()
         self.doc.header["$LWDISPLAY"] = 1
 
     def check(self):

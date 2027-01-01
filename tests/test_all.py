@@ -94,9 +94,13 @@ def test_pcf_round_trip(tmp_path):
 
 def test_split_gives_two_sheets(tmp_path):
     d = ex()
-    one, two = iso_split.split(d, "C")
+    with pytest.raises(SystemExit, match="elbow"):               # neither half could own it
+        iso_split.split(d, "C")
+    d = {"dn": 100, "elbow": 152, "legs": [{"from": "A", "to": "B", "go": "E", "len": 2000}, {"from": "B", "to": "C", "go": "E", "len": 2000, "welds": [0]},
+                                           {"from": "C", "to": "D", "go": "N", "len": 1500}]}
+    one, two = iso_split.split(d, "B")
     assert len(one["legs"]) + len(two["legs"]) == len(d["legs"])
-    assert "SHEET 2" in one["ends"]["C"]["text"][0] and "SHEET 1" in two["ends"]["C"]["text"][0]
+    assert "SHEET 2" in one["ends"]["B"]["text"][0] and "SHEET 1" in two["ends"]["B"]["text"][0]
     for i, q in enumerate((one, two)):
         assert iso_validate.check(q)[0] == []
         clean(q, tmp_path / str(i))

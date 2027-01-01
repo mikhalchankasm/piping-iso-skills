@@ -282,6 +282,15 @@ class Line:
             name = str(names[i]) if i < len(names) else f"{prefix}{self.d.get('weld_from', 1) + i}"
             yield name, g, station
 
+    def slope(self, g):
+        """Fall of a nearly level leg from its start to its end, mm per mm; 0 when it is level or drawn as it runs."""
+        if "slope" in g["g"]:
+            return g["g"]["slope"]
+        x, y, z = self.pts[g["b"]] - self.pts[g["a"]]
+        run = math.hypot(x, y)
+        fall = -z / run if run > 1e-6 and 2 not in g["axes"] else 0.0
+        return fall if abs(fall) >= .0005 and abs(z) >= .5 else 0.0      # less is the noise of a model
+
     def weld_list(self):
         for name, g, station in self.named_welds():
             distance = None

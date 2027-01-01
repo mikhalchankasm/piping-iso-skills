@@ -25,13 +25,13 @@ def width(doc, style, text, h):
     return _f[key].text_width(text)
 
 
-def flat(entities):
+def flat(entities, skip=SKIP):
     for e in entities:
         t = e.dxftype()
-        if e.dxf.get("layer") in SKIP and t in ("TEXT", "MTEXT", "INSERT", "LINE", "LWPOLYLINE"):
+        if e.dxf.get("layer") in skip and t in ("TEXT", "MTEXT", "INSERT", "LINE", "LWPOLYLINE"):
             continue
         if t in ("DIMENSION", "INSERT", "MULTILEADER", "LEADER"):
-            yield from flat(e.virtual_entities())
+            yield from flat(e.virtual_entities(), skip)
         else:
             yield e
 
@@ -42,10 +42,10 @@ def box(c, u, v, w, h):
     return np.array([c + u * a * w / 2 + v * b * h / 2 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
 
-def read(path):
+def read(path, layout=None, skip=SKIP):
     doc = path if isinstance(path, ezdxf.document.Drawing) else ezdxf.readfile(path)
     texts, segs = [], []
-    for e in flat(doc.modelspace()):
+    for e in flat(layout or doc.modelspace(), skip):
         t = e.dxftype()
         if t == "TEXT":
             s, h = plain_text(e.dxf.text), e.dxf.height

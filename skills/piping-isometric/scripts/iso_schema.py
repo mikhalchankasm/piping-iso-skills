@@ -6,6 +6,7 @@ is an error, any other unknown name is a warning. references/iso-json.md explain
 import difflib
 import json
 import math
+from pathlib import Path
 
 VERSION = 1                                   # of the format; raise it when an old file would be read differently
 
@@ -58,14 +59,17 @@ LINE = {
     "sheet": many(SIZE, 2), "side": LENGTH, "view": OBJ, "axes": OBJ, "legend": FLAG, "dot_grid": FLAG,
     "weld_prefix": STR, "weld_from": INT, "weld_names": many(NAME), "weld_numbers": FLAG,
     "specification": FLAG, "piece_label": one("length", "plain", "number"), "dimensions": OBJ, "support_tags": FLAG,
-    "book": OBJ, "reference_pipe_mm": LENGTH,
+    "field_welds": many(NAME), "slope": one("decimal", "percent", "ratio", "none"), "skew": one("hatch", "none"),
+    "crossing": one("rear", "none"),
+    "book": OBJ, "reference_pipe_mm": LENGTH, "info": OBJ, "template": either(STR, OBJ),
     # written by the importers and by the book of sheets
-    "id": STR, "sheet_number": INT, "import_warnings": ROWS, "source_items": ANY, "frame": ANY, "property_map": ANY}
+    "id": STR, "sheet_number": INT, "sheet_label": STR, "sheets": INT, "line_title": STR, "line_positions": OBJ, "bill": OBJ,
+    "import_warnings": ROWS, "source_items": ANY, "frame": ANY, "property_map": ANY}
 LEG = {
     "from": STR, "to": STR, "go": GO, "len": SIZE, "read": many(NUM), "read_total": MAYBE, "approx": FLAG,
     "flow": ("1 or -1", lambda v: type(v) is int and v in (1, -1)), "dn": MAYBE, "insulated": FLAG, "traced": FLAG,
     "items": many(OBJ), "welds": many(NUM), "pieces": many(OBJ), "uncut": FLAG, "text": STR, "bare": many(STR),
-    "pipe_pos": NAME, "dim": FLAG, "takeouts": OBJ, "origin_offset": XYZ,
+    "pipe_pos": NAME, "dim": FLAG, "slope": NUM, "takeouts": OBJ, "origin_offset": XYZ,
     "support_span": many(either(STR, NUM), 2)}          # the names are checked with the geometry, iso_line.py
 ITEM = {
     "type": one(*ITEMS), "at": NUM, "len": LENGTH, "kind": either(STR, NULL),
@@ -87,7 +91,14 @@ DIMENSIONS = {
 ROUNDING = {"step": ("a positive integer in mm", lambda v: type(v) is int and v > 0),
             "mode": one("nearest", "up", "balanced"), "highlight": FLAG}
 BOOK = {"paper": one("A3", "A2", "A1", "A0"), "welds": many(NAME), "count": ("a whole number, at least two", lambda v: type(v) is int and v >= 2),
-        "a0": FLAG}
+        "a0": FLAG, "cover": FLAG,
+        "materials": one("sheet", "first"),                 # a list on every sheet, or one of the whole line on the first
+        "numbering": one("line", "sheet")}                  # positions run through the line, or start from 1 on every sheet
+BOX = many(NUM, 4)
+UNDERLAY = {"file": STR, "size": many(SIZE, 2), "area": BOX, "bill": BOX, "reserved": many(BOX), "attributes": OBJ, "fields": many(OBJ)}
+TEMPLATE = {k: either(STR, OBJ) for k in ("first", "next", "cover")}
+FIELD = {"name": STR, "at": many(NUM, 2), "height": SIZE, "width": SIZE, "align": one("left", "center", "right")}
+BILL = {"rows": many(many(STR, 6)), "title": STR, "more": STR, "see": STR}
 PROJECT = {"version": INT, "lang": one("en", "ru"), "title": STR, "source": STR, "notes": ROWS, "traverses": many(OBJ), "lines": many(OBJ)}
 TRAVERSE = {"id": STR, "axis": many(XYZ, 2), "members": many(OBJ), "member_ids": many(INT), "lines": many(STR)}
 MEMBER = {"pos": NAME, "text": STR, "qty": INT}
@@ -131,6 +142,22 @@ def item(it, where, start, err, warn):
         warn.append(f"{where}has no len")
 
 
+def underlay(t, where, err, warn, top=True):
+    if not isinstance(t, dict):
+        return
+    if "file" in t or not top:
+        fields(t, UNDERLAY, where + ".", err, warn, need=("file",), strict=True)
+        for f in t["fields"] if isinstance(t.get("fields"), list) else ():
+            if isinstance(f, dict):
+                fields(f, FIELD, where + ".fields: ", err, warn, need=("name", "at"), strict=True)
+        return
+    fields(t, TEMPLATE, where + ".", err, warn, strict=True)
+    if not {"first", "next"} & t.keys():
+        err.append(f"{where} needs file, or first and next")
+    for k in TEMPLATE:
+        underlay(t.get(k), f"{where}.{k}", err, warn, top=False)
+
+
 def check(d):
     """(errors, warnings) for one line. Without errors every value has the type the other scripts count on."""
     err, warn = [], []
@@ -155,6 +182,12 @@ def check(d):
     for name, known in (("dimensions", DIMENSIONS), ("book", BOOK)):
         if isinstance(d.get(name), dict):
             fields(d[name], known, name + ".", err, warn, strict=True)
+    for k, v in d["info"].items() if isinstance(d.get("info"), dict) else ():
+        if not (isinstance(v, str) or number(v)):
+            err.append(f"info.{k} must be a string or a number")
+    if isinstance(d.get("bill"), dict):
+        fields(d["bill"], BILL, "bill.", err, warn, strict=True)
+    underlay(d.get("template"), "template", err, warn)
     rounding = d["dimensions"].get("rounding") if isinstance(d.get("dimensions"), dict) else None
     if isinstance(rounding, dict):
         fields(rounding, ROUNDING, "dimensions.rounding.", err, warn, need=("step",), strict=True)
@@ -209,7 +242,22 @@ def check_project(d):
 
 def load(src):
     with open(src, encoding="utf-8-sig") as f:
-        return json.load(f)
+        d = json.load(f)
+    if isinstance(d, dict):
+        lines = d["lines"] if isinstance(d.get("lines"), list) else []
+        for line in [d, *(x for x in lines if isinstance(x, dict))]:
+            if "template" in line:
+                line["template"] = beside(line["template"], Path(src).parent)
+    return d
+
+
+def beside(template, folder):
+    """File names of a template count from the folder of the description."""
+    if isinstance(template, str):
+        return str((folder / template).resolve())
+    if isinstance(template, dict):
+        return {k: beside(v, folder) if k in ("file", "first", "next", "cover") else v for k, v in template.items()}
+    return template
 
 
 def read(src):

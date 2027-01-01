@@ -70,10 +70,18 @@ Run `python skills/piping-isometric/scripts/iso_run.py examples/books/traverse.j
 
 Run `python skills/piping-isometric/scripts/iso_run.py examples/books/header.json -o out/demo` for a three-sheet A3 book. Set explicit break welds or use `--auto-sheets 2 --paper A2`. Use `--a0` for an additional board, or `--overview` for just the undimensioned view. See [book settings](skills/piping-isometric/references/iso-json.md#sheet-books) and the [offline Navis Helper workflow](skills/piping-from-model/SKILL.md#saved-navis-helper-export).
 
+[title-sheet.json](examples/books/title-sheet.json) adds a title sheet with line data, an index and the list of the whole line, and draws everything on [your own sheet](skills/piping-isometric/references/iso-json.md#title-block-and-own-sheet) with its title block, given as DXF:
+
+![Title sheet on an invented title block](docs/title-sheet.png)
+
+Skewed pipe shows the plane it lies in, a slope its sign and value, field welds a crossed dot ([skew.json](examples/skew.json)):
+
+![Skewed pipe, slope and field welds](docs/skew.png)
+
 ## Limits
 
 - The result is a working drawing **to be checked by an engineer**. It is not a calculation and not an approved document.
-- Sheets are schematic and have no title block. The on-sheet bill of materials is optional. Lists are also available as CSV files.
+- Sheets are schematic. The title block comes from your own DXF; no standard form is included. The on-sheet bill of materials is optional. Lists are also available as CSV files.
 - A sketch is read by the agent, not by the script. Give it chained *and* overall dimensions or elevations, so that there is something to check against.
 - STEP needs exact geometry. Select one connected route per line. Use `--traverses` to specify multiple selections and shared steel. Tested on synthetic geometry.
 - PCF: geometry, sizes, component types, tags, materials, gaskets, bolts and caps. Insulation and weld records are not read. Export is tested by reading it back. AutoCAD Plant 3D 2027 imported seven of eight test files but creates no gaskets or bolts from them, and its import fails at any eccentric reducer we tried, also in a changed Autodesk sample.

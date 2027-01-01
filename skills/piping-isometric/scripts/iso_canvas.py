@@ -9,8 +9,15 @@ from iso_paper import ARROW, H_DIM, H_TXT, LW_BOX, LW_PIPE, LW_SYM, LW_THIN, tw
 
 
 class Canvas:
-    def __init__(self, size, above=False, highlight=False):
-        """above: dimension values stand over the line. highlight: changed values are red."""
+    def __init__(self, size, above=False, highlight=False, template=None, values=None):
+        """above: dimension values stand over the line. highlight: changed values are red.
+        template: the user's sheet, see iso_template.py; values fill its fields."""
+        if template and max(abs(a - b) for a, b in zip(size, template.size)) > 1.5:
+            raise ValueError(f"the sheet is {size[0]:g} x {size[1]:g} mm, but the template is {template.size[0]:g} x {template.size[1]:g}")
+        self.template, self.values, self.remarks = template, values or {}, []
+        W, H = size
+        self.box = template.area if template else (10, 10, W - 10, H - 10)       # inside the frame
+        self.zones = list(template.reserved) if template else []
         self._size, self.above, self.highlight = size, above, highlight
         self.doc = doc = ezdxf.new("R2018", setup=True)
         doc.units = 4
@@ -81,8 +88,10 @@ class Canvas:
             text.dxf.color = 1
 
     def border(self):
-        W, H = self._size
-        self.msp.add_lwpolyline([(10, 10), (W - 10, 10), (W - 10, H - 10), (10, H - 10)], close=True,
+        if self.template:                                    # it is put under the drawing when the sheet is saved
+            return
+        x0, y0, x1, y1 = self.box
+        self.msp.add_lwpolyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], close=True,
                                 dxfattribs={"layer": "ISO_FRAME", "lineweight": 50})
 
     @staticmethod
@@ -98,16 +107,21 @@ class Canvas:
             rows.append(row)
         return rows
 
-    def write_notes(self, rows):
+    def write_notes(self, rows, corner=(16, 16)):
         """Rows in the lower left corner; returns the centre and width of each."""
         places = []
         for k, s in enumerate(reversed(rows)):
-            c = V(16 + tw(s, H_TXT) / 2, 16 + 4.4 * k)
+            c = V(corner[0] + tw(s, H_TXT) / 2, corner[1] + 4.4 * k)
             self.text(c, s, H_TXT)
             places.append((c, tw(s, H_TXT)))
         return places
 
     def save(self, out):
+        if self.template:
+            self.remarks += self.template.put(self, self.values)
+            under = self.msp.entity_space.entities                # below everything else
+            under.insert(0, next(under.pop(i) for i, e in enumerate(under)
+                                 if e.dxftype() == "INSERT" and e.dxf.name == "ISO_TEMPLATE"))
         self.doc.saveas(out + ".dxf")
         self.render(out)
 

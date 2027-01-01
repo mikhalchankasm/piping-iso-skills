@@ -31,10 +31,11 @@ A leg is a straight pipe run between two nodes: elbow corners, tee centres, free
 | `insulated`, `traced` | `true`: dashed and dash-dot line along the pipe |
 | `items`, `welds`, `pieces` | below, `pieces` rarely needed; every position is counted from `from` |
 | `text` | lettering along the pipe, such as a line number |
+| `slope` | fall from `from` to `to` as a fraction, `0.003` for 3 mm in a metre, when the source states it. With `points` it is worked out |
 | `bare` | nodes of this leg whose elbow has no weld here |
 | `uncut` | `true`: `pieces` do not list all the pipe of this leg, the pipe total is partial |
 
-Models use coordinates instead of `go`: `"points": {"N1": [x, y, z], ...}`, X = east, Y = north, Z = up. A slope under 3 % is not drawn.
+Models use coordinates instead of `go`: `"points": {"N1": [x, y, z], ...}`, X = east, Y = north, Z = up. A slope under 3 % is drawn level and gets a slope sign with its value, sharp end downhill. The check names any other deviation that is drawn straight.
 
 Two legs meeting at an angle make an elbow with its two welds; three legs make a tee. Nothing else is needed for them.
 
@@ -181,7 +182,7 @@ With `nearest` and `up`, each interval and total is rounded independently. Two i
 
 ```json
 {
-  "book": {"paper": "A3", "welds": ["W2", "W4"], "a0": true},
+  "book": {"paper": "A3", "welds": ["W2", "W4"], "cover": true, "numbering": "sheet"},
   "reference_pipe_mm": 7600
 }
 ```
@@ -192,6 +193,11 @@ Use the weld names printed in the full-line list. Each break must be an actual j
 - Optional `count` sets a target number of sheets. The generator keeps any listed breaks and compares up to three layouts after placing annotations. It favours readable text, intact support chains and fewer crossings. Inspect `alternatives`, `support_breaks` and the paper coordinates `leaders_mm` and `extensions_mm` in the check report. This limited search does not guarantee an optimum.
 - Use `--reuse-split prior/line_check.json` to repeat the previous boundaries and format. It checks the line title when available, weld names, sheet pairs and transition coordinates within 0.001 mm per axis. Recheck the contents of every sheet after a revision.
 - `a0` additionally combines the overview and up to three detail panels into an A0 PDF with one overall bill of materials.
+- `materials`: `"sheet"` (default) prints the parts of each sheet under a title that says so; `"first"` prints the list of the whole line on sheet 1 and a reference to it on the others.
+- `numbering`: `"line"` (default) keeps one position per part through the line; `"sheet"` numbers the parts of every sheet 1, 2, 3. The list of the whole line and `*_parts.csv` then show both, `3/2` being position 2 on sheet 3. Weld and cut numbers always run through the line.
+- `cover`: `true` puts a title sheet in front as sheet 1: line data from `info`, an index of the sheets and the list of the whole line.
+- A list too long for its sheet goes on to sheet 1A, 1B and so on; the numbers of the other sheets stay. `"book": {}` allows this for a line on one sheet.
+- `numbering: "sheet"` needs a list on every sheet, so it cannot be combined with `materials: "first"` or `a0`. Both settings need `specification: true`.
 - `reference_pipe_mm` is an optional full-line comparison value. The validator reports a difference against known cuts without changing geometry or quantities.
 - A leg may use `"support_span": ["weld", "node"]` for an independent support chain. Each limit can be `node` (leg endpoint), `face` (known elbow or tee takeout), `valve_center`, `flange_face`, `weld`, `transition` (existing continuation endpoint) or a station in mm from the leg start. The nearest bounding valve, flange or weld on that leg is used. Bounds must enclose all dimensioned supports. Baseline offsets use the first limit. When a sheet cuts this span, the new boundary becomes its local limit. Omit the field to follow straight runs through tees.
 
@@ -199,6 +205,35 @@ Run `iso_run.py line.json --split W2 W4 -o out` or use `--auto-sheets 3`. Use bo
 
 For an overview use `--overview --paper A2`. For the [worked example](../../../examples/books/header.json) use `iso_run.py examples/books/header.json -o out/demo`.
 
+
+## Title block and own sheet
+
+```json
+{
+  "info": {"number": "100-WS-1501", "fluid": "Water", "project": "Training", "drawn": "A. Smith", "date": "01.27"},
+  "template": {"first": "stamp-first.dxf", "next": "stamp-next.dxf"}
+}
+```
+
+`template` puts the user's frame, title block and tables under the drawing. A single file name serves all sheets; `first`, `next` and `cover` name separate ones. Paths count from the folder of iso.json. Worked example: [title-sheet.json](../../../examples/books/title-sheet.json).
+
+Ask for a DXF (a DWG must be saved as DXF), drawn 1:1 in mm. The sheet may stand in the model or in a layout tab. The size of the paper is read from it. Look at what was understood before issuing a book:
+
+```bash
+python iso_template.py stamp.dxf -o check.png
+```
+
+- The drawing goes inside the innermost frame and keeps clear of everything drawn there, such as the title block. To decide yourself, draw rectangles on the layers `ISO_AREA` (where the drawing may go), `ISO_RESERVED` (places to keep clear) and `ISO_BILL` (the parts list and the cut table). They are not printed.
+- Fields: write `{number}` in any text, or use a block attribute with the tag `NUMBER`. Every name in `info` works, also your own ones. The program adds `title`, `sheet`, `sheets`, `format`, `dn` and `source`. A long value is narrowed to its cell; one that still does not fit is reported.
+- For attributes with other names: `"template": {"file": "stamp.dxf", "attributes": {"DWG_NO": "number"}}`. The object form also takes `size`, `area`, `bill`, `reserved` and `fields` (`name`, `at`, `height`, `width`, `align`) in mm from the lower left corner, for a file that cannot be changed.
+- A field without a value stays empty. Do not invent names, dates or approvals.
+
+## Marks
+
+- Pipe that runs along no axis gets hatched right triangles with the offset along each axis; without them NE and U look the same on paper. An offset that would lie on the pipe is written as `UP 900`. `"skew": "none"` turns them off.
+- `"field_welds": ["W3", "W7"]` marks field welds with a crossed dot, a note and a column in the weld list. All others count as shop welds. Take them from the source or from the user.
+- `slope` on the line: `decimal` (default, `i=0.003`), `percent`, `ratio` or `none`.
+- `crossing`: `rear` (default) interrupts the pipe behind, `none` draws both through.
 
 ## Shared crossbeams
 

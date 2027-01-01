@@ -44,7 +44,7 @@ When the user requests rounded dimensions, set [dimensions.rounding](references/
 
 ## Drawing sets
 
-For a multi-sheet request use [sheet books](references/iso-json.md#sheet-books). Run `iso_run.py line.json --split W2 W4 --paper A3 -o out` using actual weld names. When the user gives a sheet count, `--auto-sheets N` can choose the remaining boundaries. Check the report, every page and all transitions. Use `--overview` for a dimensionless overview or `--a0` with a two- or three-sheet book for an additional summary. Keep the input file intact. For a Navis Helper export follow the saved selection instructions in the model skill.
+For a multi-sheet request use [sheet books](references/iso-json.md#sheet-books). Run `iso_run.py line.json --split W2 W4 --paper A3 -o out` using actual weld names. When the user gives a sheet count, `--auto-sheets N` can choose the remaining boundaries. Check the report, every page and all transitions. Use `--overview` for a dimensionless overview or `--a0` with a two- or three-sheet book for an additional summary. Ask who the set is for: `book.cover` adds a title sheet with line data, an index and the list of the whole line; `book.materials: "first"` keeps one list on sheet 1; `book.numbering: "sheet"` numbers the parts of every sheet from 1. When the user has a company sheet with a title block, [use it as an underlay](references/iso-json.md#title-block-and-own-sheet). Keep the input file intact. For a Navis Helper export follow the saved selection instructions in the model skill.
 
 ## Several lines on one crossbeam
 
@@ -54,7 +54,7 @@ Use [the traverse project](../../examples/books/traverse.json) with `iso_run.py`
 
 Check `alternatives` and `support_breaks` in the book report. For a revision with fixed transitions, supply `--reuse-split prior/line_check.json` and a fresh output directory. If the previous transitions fail verification, review the moved welds before issuing a new split.
 
-- *Too tight, overlaps reported*: a larger sheet (`"sheet": [594, 420]`) or `iso_split.py line.json --at NODE`, which makes two sheets with continuation notes.
+- *Too tight, overlaps reported*: a larger sheet (`"sheet": [594, 420]`) or a book: `iso_run.py line.json --auto-sheets 2`.
 - *Pipes cross*: the script stretches legs to separate them; where it cannot, the rear pipe is interrupted. Another `view` often helps (`"view": {"x": "down-right", "y": "up-right"}`).
 - *A symbol is missing*: use `"type": "box"` with a text label. All symbols: `python <skill>/scripts/iso_symbols.py out`.
 

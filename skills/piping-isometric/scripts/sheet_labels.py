@@ -11,6 +11,7 @@ class Labels:
     def annotate(self):
         iso = self.iso
         callouts = self.pipe_callouts()
+        self.offsets()
         for g in iso.legs:
             # numbered pipe pieces with their cut length, right on the pipe
             for pc in g["g"].get("pieces", []):
@@ -20,6 +21,7 @@ class Labels:
                 if self.piece_label != "number" and pc.get("cut"):
                     label += (" L=" if self.piece_label == "length" else " ") + str(pc["cut"])
                 self.along(g, pc["a"], pc["b"], label)
+            self.slope_mark(g)
             if g["g"].get("text"):
                 self.along(g, 0, g["L"], g["g"]["text"], H_TXT)
             for it in g["items"]:
@@ -163,16 +165,40 @@ class Labels:
                 x += cw + 1.2
             y -= step
 
-    def along(self, g, a, b, txt, h=H_SMALL + .3, pr=3):
-        """Text along a pipe stretch, in the plane of the pipe; falls back to a leader label if it has no room."""
-        pa, pb = self.P(g, a), self.P(g, b)
-        u = g["u"]
+    def slope_mark(self, g):
+        """A right triangle with its sharp end downhill, and the value: the pipe itself is drawn level."""
+        fall, style = self.iso.slope(g), self.iso.d.get("slope", "decimal")
+        if not fall or style == "none":
+            return
+        size = abs(fall)
+        text = {"decimal": f"i={size:.4f}".rstrip("0") if size < .001 else f"i={size:.3f}",
+                "percent": f"{size * 100:.2g}%", "ratio": f"1:{1 / size:.0f}"}[style]
+        if self.iso.d.get("lang") == "ru":
+            text = text.replace(".", ",")
+        down = g["u"] * (1 if fall > 0 else -1)
+        spot = self.along(g, 0, g["L"], text, H_TXT, sign=7)
+        if spot is None:                                     # the value went to a leader: the sign stands on the pipe
+            c = self.labels[-1]["p"]
+            n = V(-down[1], down[0]) * (1 if down[0] >= 0 else -1)
+            spot, up = c + n * .9, n
+        else:
+            spot, up = spot
+        base, tip = spot - down * 2.5, spot + down * 2.5
+        self.poly([base, tip, base + up * 2.0], "ISO_LABEL", lw=LW_BOX)
+        self.paper.add("along", "sym", np.array([base, tip, base + up * 2.0]))
+
+    def along(self, g, a, b, txt, h=H_SMALL + .3, pr=3, sign=0):
+        """Text along a pipe stretch, in the plane of the pipe; falls back to a leader label if it has no room.
+        sign: room kept before the text; returns the middle of its lower edge and the way up."""
+        return self.beside(self.P(g, a), self.P(g, b), g["u"], g["axes"], txt, h, pr, f"leg{g['i']}", sign)
+
+    def beside(self, pa, pb, u, axes, txt, h, pr, owner, sign=0):
         r = u if (u[0] > 1e-6 or (abs(u[0]) <= 1e-6 and u[1] > 0)) else -u
-        n, w = V(-r[1], r[0]), tw(txt, h)
+        n, w = V(-r[1], r[0]), tw(txt, h) + sign
         top = None
         for k in range(3):
             e0 = self.iso.ax[k]
-            if abs(e0.dot(u)) > 0.95 or k in g["axes"]:
+            if abs(e0.dot(u)) > 0.95 or k in axes:
                 continue
             up = e0 if e0.dot(n) > 0 else -e0
             for s in (1, -1):
@@ -188,9 +214,10 @@ class Labels:
                         top = (v, m, up, q)
         if top is None or top[0] >= 200:
             spot = max((pa + (pb - pa) * t for t in np.linspace(.15, .85, 15)),
-                       key=lambda q: -self.paper.cost([("text", box_poly(q, 3, 3))], (f"leg{g['i']}",)) - np.linalg.norm(q - (pa + pb) / 2))
+                       key=lambda q: -self.paper.cost([("text", box_poly(q, 3, 3))], (owner,)) - np.linalg.norm(q - (pa + pb) / 2))
             self.label(spot, [txt], h=h, pr=pr)
-            return
+            return None
         _, m, up, q = top
         self.paper.add("along", "text", q)
-        self.text(m, txt, h, "ISO_TEXT", math.degrees(math.atan2(r[1], r[0])), math.degrees(math.atan2(up.dot(r), up.dot(n))))
+        self.text(m + r * sign / 2, txt, h, "ISO_TEXT", math.degrees(math.atan2(r[1], r[0])), math.degrees(math.atan2(up.dot(r), up.dot(n))))
+        return m - r * (w - sign) / 2 - up * (h / 2) / up.dot(n), up
