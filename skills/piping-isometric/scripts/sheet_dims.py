@@ -54,11 +54,11 @@ class Rows:
         return out
 
     def dimensions(self):
-        chains = []
+        chains, total = [], self.iso.dimensions.get("total", True)
         for g in self.iso.legs:
             if g["g"].get("dim") is False:
                 continue
-            chains.append({"g": g, "in": g["stops"], "all": [0.0, g["L"]] if len(g["stops"]) > 2 else None})
+            chains.append({"g": g, "in": g["stops"], "all": [0.0, g["L"]] if len(g["stops"]) > 2 and total else None})
         placed = {}
 
         def rows(c, e, off):

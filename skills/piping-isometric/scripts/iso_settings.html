@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки чертежей</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5f3;--card:#fff;--ink:#1d2422;--soft:#5f6b67;--line:#d9dedb;--acc:#0b6e63;--on:#e3f1ee;--own:#8a4b00;--ownbg:#fdf0de;--bad:#a3271d}
+@media (prefers-color-scheme:dark){:root{--bg:#151918;--card:#1e2423;--ink:#e6ebe9;--soft:#9aa7a2;--line:#343d3a;--acc:#5cc4b5;--on:#1d3833;--own:#f0b465;--ownbg:#3a2c17;--bad:#ff9a8d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr);min-height:100vh}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--card);font-weight:600}
+button.link{border:0;background:none;padding:0;color:var(--acc);text-decoration:underline}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+aside{border-right:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh;overflow:auto}
+aside h1{font-size:17px;margin:0 6px 14px}
+aside h2{font-size:13px;color:var(--soft);font-weight:600;margin:18px 6px 6px}
+.proj{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:6px;overflow-wrap:anywhere}
+.proj:hover{background:var(--card)}
+.proj[aria-current=true]{background:var(--on);font-weight:600}
+.proj small{display:block;color:var(--soft);font-weight:400}
+form.new{display:flex;gap:6px;margin:10px 0}
+form.new input{min-width:0;flex:1}
+input[type=text],input[type=number]{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px;width:100%;max-width:340px}
+input[type=number]{max-width:110px}
+main{padding:22px 28px 110px;max-width:980px;width:100%}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+header h2{font-size:23px;margin:0;overflow-wrap:anywhere}
+.lead{color:var(--soft);margin:4px 0 14px;max-width:70ch}
+nav{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0 0 6px}
+nav a{color:var(--acc)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:14px 0;padding:4px 18px 6px;scroll-margin-top:12px}
+section h3{font-size:16px;margin:12px 0 4px}
+.row{display:grid;grid-template-columns:minmax(170px,250px) minmax(0,1fr) 128px;gap:6px 18px;padding:10px 0;border-top:1px solid var(--line);align-items:start}
+.row.off{opacity:.5}
+.name{font-weight:600}
+.hint{color:var(--soft);font-size:13px;font-weight:400}
+.from{font-size:13px;color:var(--soft);text-align:right}
+.from b{display:inline-block;color:var(--own);background:var(--ownbg);border-radius:4px;padding:0 6px;font-weight:600}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts label{border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer}
+.opts label:has(:checked){border-color:var(--acc);background:var(--on)}
+.opts label:focus-within{outline:2px solid var(--acc);outline-offset:1px}
+.opts input{accent-color:var(--acc);margin:0 6px 0 0}
+.file{display:flex;flex-wrap:wrap;gap:8px;align-items:center;overflow-wrap:anywhere}
+.bar{position:fixed;bottom:0;left:250px;right:0;background:var(--card);border-top:1px solid var(--line);padding:12px 28px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#say{flex:1;min-width:220px;overflow-wrap:anywhere}
+.bad{color:var(--bad)}
+.only{display:flex;gap:8px;align-items:center;cursor:pointer}
+@media (max-width:760px){body{display:block}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:16px 14px 150px}.row{grid-template-columns:1fr}.from{text-align:left}.bar{left:0;padding:10px 14px}}
+</style>
+</head>
+<body>
+<aside>
+  <h1 data-t="title"></h1>
+  <div id="common"></div>
+  <h2 data-t="projects"></h2>
+  <div id="projects"></div>
+  <form class="new" id="new"><input type="text" id="newname" list="free" required><datalist id="free"></datalist><button data-t="add"></button></form>
+  <h2 data-t="language"></h2>
+  <div class="opts" id="langs"></div>
+</aside>
+<main>
+  <header><h2 id="name"></h2><label class="only"><input type="checkbox" id="only"><span data-t="only"></span></label></header>
+  <p class="lead" id="lead"></p>
+  <nav id="nav"></nav>
+  <div id="form"></div>
+</main>
+<div class="bar"><div id="say" role="status"></div>
+  <button id="copy" data-t="copy"></button><button id="undo" data-t="undo"></button><button id="save" class="main" data-t="save"></button></div>
+<script>
+const T = {
+ ru: {title:"Настройки чертежей", projects:"Проекты", add:"Добавить", language:"Язык страницы", only:"Только заданное здесь", copy:"Скопировать для агента",
+  undo:"Отменить", save:"Сохранить", common:"Для всех проектов", commonlead:"Действует во всех проектах, где не задано своё.",
+  projlead:"Здесь задаётся только то, чем проект отличается. Остальное берётся из общих настроек.", dflt:"по умолчанию", fromcommon:"из общих", own:"задано здесь",
+  reset:"убрать", yes:"показывать", no:"не показывать", on:"включено", pick:"Выбрать DXF…", drop:"Убрать бланк", nofile:"не выбран", size:"Лист", fields:"поля", auto:"заполнит программа", need:"Сначала включите:",
+  unsaved:"Не сохранено изменений: ", clean:"Все изменения сохранены.", nothing:"Пока ничего не задано.", saved:"Сохранено. Агент прочитает настройки сам, диктовать их не нужно.",
+  copied:"Скопировано. Вставьте в чат с агентом.", newname:"Название проекта", count:n=>n?"задано: "+n:"как в общих", countc:n=>n?"задано: "+n:"по умолчанию",
+  leave:"Есть несохранённые изменения. Перейти без сохранения?", none:"Здесь ничего не задано.", down:"Программа настроек закрыта. Запустите её снова.",
+  stampfield:"Поле из вашего бланка", phrase:(n,f)=>`Настройки чертежей${n?` проекта «${n}»`:""} сохранены в файле ${f}. Возьми их оттуда. Файлы линий клади в папку проекта.`},
+ en: {title:"Drawing settings", projects:"Projects", add:"Add", language:"Language of this page", only:"Only what is set here", copy:"Copy for the agent",
+  undo:"Undo", save:"Save", common:"All projects", commonlead:"In force in every project that has no value of its own.",
+  projlead:"Set only what is different in this project. The rest comes from the common settings.", dflt:"default", fromcommon:"common", own:"set here",
+  reset:"remove", yes:"show", no:"do not show", on:"on", pick:"Choose DXF…", drop:"Remove sheet", nofile:"none", size:"Sheet", fields:"fields", auto:"filled by the program", need:"Turn on first:",
+  unsaved:"Unsaved changes: ", clean:"All changes are saved.", nothing:"Nothing is set yet.", saved:"Saved. The agent reads the settings itself, no need to repeat them.",
+  copied:"Copied. Paste it into the chat with the agent.", newname:"Project name", count:n=>n?"set: "+n:"as common", countc:n=>n?"set: "+n:"defaults",
+  leave:"There are unsaved changes. Leave without saving?", none:"Nothing is set here.", down:"The settings program is closed. Start it again.",
+  stampfield:"Field of your own sheet", phrase:(n,f)=>`The drawing settings${n?` of project "${n}"`:""} are saved in ${f}. Use them. Keep the line files in the project folder.`}};
+const $ = id => document.getElementById(id), own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+let lang = (navigator.language || "ru").startsWith("ru") ? "ru" : "en", S, cur = "", draft = {}, stamps = {};
+try { lang = localStorage.getItem("iso-lang") || lang } catch {}
+const t = k => T[lang][k];
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids.filter(x => x != null)); return e;
+}
+async function call(path, body, raw) {
+  let r;
+  try { r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"X-Iso-Settings": "1"}, body: raw ? body : JSON.stringify(body)}) }
+  catch { throw new Error(t("down")) }
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+const proj = id => S.projects.find(p => p.id === id), items = () => S.catalogue.flatMap(g => g.items);
+const common = k => cur && proj("").values[k] != null ? proj("").values[k] : undefined;
+const inForce = (k, d) => own(draft, k) ? draft[k] ?? d : common(k) ?? d;
+const changes = () => { const a = proj(cur).values; return [...new Set([...Object.keys(a), ...Object.keys(draft)])].filter(k => own(a, k) !== own(draft, k) || a[k] !== draft[k]) };
+function say(text, bad) { $("say").textContent = text; $("say").className = bad ? "bad" : "" }
+function set(k, v) { if (v === undefined) delete draft[k]; else draft[k] = v; draw() }
+function status() {
+  const n = changes().length, p = proj(cur);
+  $("save").disabled = $("undo").disabled = !n; $("copy").disabled = !!n || !p.saved;
+  say(p.error ? p.error : n ? t("unsaved") + n : p.saved ? t("clean") : t("nothing"), p.error);
+}
+function control(s) {
+  const k = s.key, v = inForce(k, s.default), base = common(k);
+  if (s.kind === "flag" && s.default !== null)
+    return el("div", {className: "opts"}, el("label", {}, el("input", {type: "checkbox", id: k, checked: v, "aria-label": s[lang][0], onchange: e => set(k, e.target.checked)}), t("on")));
+  if (s.kind === "flag" || s.kind === "choice") {
+    const c = s.kind === "flag" ? [{value: true, ru: T.ru.yes, en: T.en.yes}, {value: false, ru: T.ru.no, en: T.en.no}] : s.choices;
+    return el("div", {className: "opts", role: "radiogroup", "aria-label": s[lang][0]}, ...c.map(o =>
+      el("label", {}, el("input", {type: "radio", name: k, id: k + "=" + o.value, checked: v === o.value, onchange: () => set(k, o.value)}), o[lang])));
+  }
+  if (s.kind === "file") {
+    const up = el("input", {type: "file", accept: ".dxf", hidden: true, onchange: async () => {
+      const f = up.files[0]; if (!f) return;
+      try { const d = await call(`/api/upload?project=${encodeURIComponent(cur)}&name=${encodeURIComponent(f.name)}`, f, true); stamps[k] = d; set(k, d.file) }
+      catch (e) { say(e.message, true) }
+    }});
+    const i = own(draft, k) ? stamps[k] : proj("").sheets[k];
+    return el("div", {}, el("div", {className: "file"}, el("button", {type: "button", id: k, onclick: () => up.click()}, t("pick")), up, el("span", {}, v ? v.split("/").pop() : t("nofile")),
+        v ? el("button", {type: "button", className: "link", onclick: () => set(k, base === undefined ? undefined : null)}, t("drop")) : null),
+      v && i ? el("div", {className: i.error ? "hint bad" : "hint"}, i.error || `${t("size")} ${i.size}. ` + (i.fields.length ? `${t("fields")}: ${i.fields.join(", ")}. ` : "") + (i.auto.length ? `${t("auto")}: ${i.auto.join(", ")}.` : "")) : null);
+  }
+  const num = s.kind === "number";
+  return el("input", {type: num ? "number" : "text", id: k, min: 1, step: 1, value: v ?? "", "aria-label": s[lang][0], onchange: e => {
+    const x = e.target.value.trim();
+    set(k, x === "" ? (base === undefined ? undefined : null) : num ? Number(x) : x);
+  }});
+}
+function groups() {
+  const known = new Set(items().map(s => s.key)), extra = new Set(Object.keys({...proj("").values, ...draft}).filter(k => k.startsWith("info.")));
+  for (const x of Object.values({...(cur ? proj("").sheets : {}), ...stamps})) (x.fields || []).forEach(f => extra.add("info." + f));
+  return S.catalogue.map(g => g.id !== "info" ? g : {...g, items: [...g.items, ...[...extra].filter(k => !known.has(k)).sort().map(k => (
+    {key: k, kind: "text", default: null, choices: [], ru: [k.slice(5), T.ru.stampfield], en: [k.slice(5), T.en.stampfield]}))]});
+}
+function draw() {
+  const at = document.activeElement?.id, all = Object.fromEntries(items().map(s => [s.key, s])), only = $("only").checked;
+  document.documentElement.lang = lang; document.title = t("title");
+  document.querySelectorAll("[data-t]").forEach(e => e.textContent = t(e.dataset.t));
+  $("newname").placeholder = t("newname"); $("newname").setAttribute("aria-label", t("newname"));
+  const tab = p => el("button", {className: "proj", "aria-current": p.id === cur, onclick: () => open(p.id)}, p.id || t("common"),
+    el("small", {}, (p.id ? t("count") : t("countc"))(Object.keys(p.values).length)));
+  $("common").replaceChildren(tab(proj(""))); $("projects").replaceChildren(...S.projects.filter(p => p.id).map(tab));
+  $("free").replaceChildren(...S.free.map(f => el("option", {value: f})));
+  $("langs").replaceChildren(...[["ru", "Русский"], ["en", "English"]].map(([v, n]) => el("label", {}, el("input", {type: "radio", name: "page-language", checked: v === lang,
+    onchange: () => { lang = v; try { localStorage.setItem("iso-lang", v) } catch {} draw() }}), n)));
+  $("name").textContent = cur || t("common"); $("lead").textContent = cur ? t("projlead") : t("commonlead");
+  const shown = groups().map(g => ({...g, items: g.items.filter(s => !only || own(draft, s.key))})).filter(g => g.items.length);
+  $("nav").replaceChildren(...shown.map(g => el("a", {href: "#" + g.id}, g[lang])));
+  $("form").replaceChildren(...shown.map(g => el("section", {id: g.id}, el("h3", {}, g[lang]), ...g.items.map(s => {
+    const lacks = s.needs && !inForce(s.needs, all[s.needs].default), mine = own(draft, s.key);
+    const off = lacks || s.key === "paper" && ["first", "next", "cover"].some(k => inForce("template." + k, null));
+    const row = el("div", {className: off ? "row off" : "row"}, el("div", {}, el("div", {className: "name"}, s[lang][0]), s[lang][1] ? el("div", {className: "hint"}, s[lang][1]) : null,
+        lacks ? el("div", {className: "hint"}, `${t("need")} ${all[s.needs][lang][0]}`) : null), control(s),
+      el("div", {className: "from"}, mine ? el("b", {}, t("own")) : common(s.key) !== undefined ? t("fromcommon") : t("dflt"),
+        mine ? el("div", {}, el("button", {type: "button", className: "link", onclick: () => set(s.key)}, t("reset"))) : null));
+    if (off) row.querySelectorAll("input").forEach(i => i.disabled = true);
+    return row;
+  }))), ...(shown.length ? [] : [el("p", {className: "lead"}, t("none"))]));
+  if (at) document.getElementById(at)?.focus({preventScroll: true});
+  status();
+}
+function load(id) { cur = id; draft = {...proj(id).values}; stamps = {...proj(id).sheets}; draw() }
+function open(id) { if (id !== cur && (!changes().length || confirm(t("leave")))) { load(id); scrollTo(0, 0) } }
+$("only").onchange = draw;
+$("undo").onclick = () => load(cur);
+$("save").onclick = async () => {
+  try { const p = await call("/api/save", {project: cur, values: draft}); S.projects[S.projects.findIndex(x => x.id === cur)] = p; load(cur); say(`${t("saved")} ${p.file}`) }
+  catch (e) { say(e.message, true) }
+};
+$("copy").onclick = async () => { const s = T[lang].phrase(cur, proj(cur).file); try { await navigator.clipboard.writeText(s); say(t("copied")) } catch { say(s) } };
+$("new").onsubmit = async e => {
+  e.preventDefault(); if (changes().length && !confirm(t("leave"))) return;
+  try { const p = await call("/api/create", {name: $("newname").value}); S = await call("/api/state"); $("newname").value = ""; load(p.id) }
+  catch (err) { say(err.message, true) }
+};
+addEventListener("beforeunload", e => { if (S && changes().length) e.preventDefault() });
+call("/api/state").then(s => { S = s; load("") }).catch(e => say(e.message, true));
+</script>
+</body>
+</html>

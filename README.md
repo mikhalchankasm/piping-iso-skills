@@ -78,6 +78,10 @@ Skewed pipe shows the plane it lies in, a slope its sign and value, field welds 
 
 ![Skewed pipe, slope and field welds](docs/skew.png)
 
+## Project settings
+
+`python skills/piping-isometric/scripts/iso_settings.py work` opens a page with every setting: your own sheet and title block, dimensions, symbols, lists. Each project is a subfolder with its own values on top of the common ones. *Save* writes `iso-settings.json`, which the agent and `iso_run.py` read by themselves for every line in that folder, so nothing has to be repeated in the chat.
+
 ## Two revisions
 
 `python skills/piping-isometric/scripts/iso_compare.py old.json new.json -o out` lists what has changed: parts, supports, dimensions, cuts, welds and quantities. A longer leg is reported as one dimension and one common shift, not as a hundred moved parts. Node names, weld numbers and the direction of the description may differ, so a PCF can be compared with the sketch it came from.

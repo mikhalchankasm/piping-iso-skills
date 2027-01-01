@@ -11,6 +11,7 @@ import sys
 import iso_check
 import iso_draw
 import iso_lists
+import iso_settings
 import iso_validate
 
 
@@ -38,6 +39,16 @@ def main():
     ap.add_argument("--a0", action="store_true", help="also compose an A0 board with up to three details")
     a = ap.parse_args()
     data = iso_draw.load(a.src)
+    try:
+        paper, used, clash = iso_settings.apply(data, a.src)
+    except ValueError as exc:
+        ap.error(str(exc))
+    for file in used:
+        print("settings:", file)
+    for key, mine, theirs in clash:
+        print(f"note: {key} is {mine!r} in the line itself, the settings say {theirs!r}")
+    if not (a.paper or a.reuse_split):
+        a.paper = paper
     if "traverses" in data:
         import iso_traverse
         if a.source or a.split or a.reuse_split or a.auto_sheets is not None or a.overview or a.a0:

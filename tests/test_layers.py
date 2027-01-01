@@ -12,7 +12,7 @@ import iso_line
 import iso_parts
 
 
-@pytest.mark.parametrize("script", ["iso_line", "iso_dims", "iso_validate", "iso_lists", "iso_split", "iso_compare", "to_pcf", "from_pcf"])
+@pytest.mark.parametrize("script", ["iso_line", "iso_dims", "iso_validate", "iso_lists", "iso_split", "iso_compare", "iso_settings", "to_pcf", "from_pcf"])
 def test_no_drawing_behind_the_model(script):
     """Checks, lists and PCF must work without the drawing library."""
     code = f"import sys, {script}; print([m for m in ('ezdxf', 'matplotlib', 'iso_paper', 'iso_layout', 'iso_sheet') if m in sys.modules])"

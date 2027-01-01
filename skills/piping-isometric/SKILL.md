@@ -36,6 +36,21 @@ source  ->  iso.json  ->  iso_run.py  ->  DXF + PDF + PNG + CSV lists
 - An isometric made here is a working drawing for an engineer to check. Do not present it as approved for construction.
 - Client drawings stay in the user's folder. Do not commit them to this repository or send them to outside services.
 
+## Settings the user has saved
+
+How a sheet looks is chosen by the user on one page and kept in `iso-settings.json`, not dictated in the chat:
+
+```
+python <skill>/scripts/iso_settings.py <folder of the projects>      the page; each project is a subfolder
+python <skill>/scripts/iso_settings.py --show <line.json or folder>  what is in force and where it comes from
+python <skill>/scripts/iso_settings.py --list --lang ru              every setting with its choices
+```
+
+- **Before the first sheet of a project run `--show`** on its folder. Do not ask about anything that is set there, and keep `iso.json` in the project folder: `iso_run.py` reads the file by itself and prints `settings: ...`.
+- **Do not copy settings into `iso.json`.** A field there beats the project file. Write one only when the user wants this line to differ; `iso_run.py` prints a `note:` for each, pass it on.
+- **When the user asks what can be set, or begins a project without a file,** start the page (it keeps running, so in the background) and give the address. Do not list options from memory; `--list` is the full list.
+- **When the user names a wish for the whole project in the chat,** change it in `iso-settings.json` and say what you changed, so that the page shows it too.
+
 ## Optional sheet settings
 
 Translate the user's preferences into [drawing options](references/iso-json.md#drawing-options). For a grouped specification set `specification: true`. Keep material positions, cut piece numbers and weld numbers distinct. Use `dot_grid` for isometric paper, `piece_label` for pipe labels, and `dimensions` for the position and detail of dimension text. Use `support` with `kind: "clamp"` for a clamp with a known axis. Keep support dimensions chained by default, or set `dimensions.supports` to `baseline` or `none` as requested. Check the tables against the sketch and the CSV files. Report partial pipe lengths and any omitted dimensions.
@@ -74,6 +89,7 @@ Check `alternatives` and `support_breaks` in the book report. For a revision wit
 | `iso_draw.py line.json -o out` | only the drawing |
 | `iso_check.py sheet.dxf` | overlaps in any DXF: lettering over lettering, lines through lettering |
 | `iso_lists.py line.json -o out` | weld, cut, component and support lists as CSV. Match support IDs, sheet numbers and XYZ to the drawing. |
+| `iso_settings.py folder` | the page with the settings of every project, see above |
 | `iso_compare.py old.json new.json -o out` | changes between two revisions as CSV, see above |
 | `to_pcf.py line.json --dn 100` | PCF for stress analysis or another isometric package. PCF has no "approximate": guessed lengths and fitting sizes are listed as warnings and marked with `COMPONENT-ATTRIBUTE7`. Pass the warnings on to the user |
 

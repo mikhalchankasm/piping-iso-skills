@@ -87,7 +87,7 @@ BOLTS = {"count": ("a whole number, one or more", lambda v: type(v) is int and v
 DIMENSIONS = {
     "text": one("inline", "above"), "detail": one("standard", "all", "composite", "overall"),
     "supports": one("chain", "baseline", "none"), "valves": one("standard", "center"), "flanges": one("standard", "face"),
-    "elbows": FLAG, "tees": FLAG, "rounding": OBJ}
+    "elbows": FLAG, "tees": FLAG, "rounding": OBJ, "total": FLAG}
 ROUNDING = {"step": ("a positive integer in mm", lambda v: type(v) is int and v > 0),
             "mode": one("nearest", "up", "balanced"), "highlight": FLAG}
 BOOK = {"paper": one("A3", "A2", "A1", "A0"), "welds": many(NAME), "count": ("a whole number, at least two", lambda v: type(v) is int and v >= 2),

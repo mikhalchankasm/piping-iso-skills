@@ -103,7 +103,7 @@ Usual sizes, centre to end, mm. **Take the pipe class of the project first**; wh
 
 ## Drawing options
 
-These settings live at the top level. Defaults include chained support dimensions, cut labels and a four-column parts CSV. See [the Russian sketch example](../../../examples/sketch-spec-ru.json).
+The user can choose most of these [once per project](../SKILL.md#settings-the-user-has-saved); a field in iso.json beats the saved one. These settings live at the top level. Defaults include chained support dimensions, cut labels and a four-column parts CSV. See [the Russian sketch example](../../../examples/sketch-spec-ru.json).
 
 ```json
 {
@@ -125,6 +125,7 @@ These settings live at the top level. Defaults include chained support dimension
 | `piece_label` | `length` (default) prints `<3> L=6805`, `plain` prints `<3> 6805`, `number` prints `<3>` and adds a separate cut table on the sheet. All three keep the cuts CSV when cuts are known. |
 | `dimensions.text` | `inline` (default) leaves a gap for the value. `above` keeps a continuous line with the value above it. |
 | `dimensions.rounding` | Optional object with `step` in whole mm, `mode` and `highlight`. Omit for the original precision. See [rounding](#rounding). |
+| `dimensions.total` | `true` (default) adds a second row with the full length of a leg that is divided into parts; `false` leaves it out. |
 | `dimensions.detail` | `standard` (default) uses the usual item stops. `all` adds component faces, including flange faces and known elbow and tee takeouts. `composite` measures adjacent inline bodies as a single assembly. `overall` shows only the full length of each leg. |
 | `dimensions.supports` | `chain` (default) measures to the first support axis and between successive axes. `baseline` measures each axis from the same origin. `none` keeps the symbols, labels and quantities and hides only their dimensions. |
 | `dimensions.valves`, `dimensions.flanges` | Use `center` for valve centrelines and `face` for flange joint faces. Both default to `standard`. A specific item's `dim` takes priority. |
