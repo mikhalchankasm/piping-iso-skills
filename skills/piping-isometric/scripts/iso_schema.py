@@ -80,7 +80,7 @@ ITEM = {
     "gasket": SIZE, "size": LENGTH, "skey": STR, "basis": STR, "source_id": NAME, "pipe_id": NAME, "member_ids": many(INT)}
 PIECE = {"no": NAME, "a": NUM, "b": NUM, "cut": NUM, "dn": MAYBE, "pos": NAME, "source_id": NAME}
 NODE = {"pos": POS, "text": STR, "elev": either(NUM, NULL), "xyz": many(either(NUM, NULL), 3), "size": MAYBE, "dim": FLAG,
-        "source_id": NAME}
+        "olet": FLAG, "source_id": NAME}
 END = {"type": one("cont", "open", "cap"), "text": ROWS, "elev": NODE["elev"], "xyz": NODE["xyz"]}
 MATERIAL = {"pos": NAME, "text": STR, "code": STR, "bolts": OBJ}
 BOLTS = {"count": ("a whole number, one or more", lambda v: type(v) is int and v > 0), "dia": SIZE, "len": SIZE}      # of one joint

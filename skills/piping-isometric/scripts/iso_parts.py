@@ -33,7 +33,7 @@ def layer(kind):
 def item_kind(it, index=0):
     if it["type"] == "flange" or it["type"] == "mark" and it.get("joint"):     # a mark holds a joint without a flange
         return (it["type"], "gasket", "bolt set", it["type"])[min(index, 3)]
-    return it["type"]
+    return "box" if it["type"] == "mark" else it["type"]
 
 
 def interrupts(it):
@@ -149,7 +149,7 @@ def collect(iso):
     counts = Counter()
     for g in iso.legs:
         for it in g["items"]:
-            if it["type"] == "weld" or it["type"] == "mark" and not it.get("joint"):
+            if it["type"] == "weld" or it["type"] == "mark" and not it.get("joint") and it.get("pos") is None:
                 continue
             pos = it.get("joint") or it.get("pos")
             # A shared bearing is a location. Only its local hardware belongs to this line.
@@ -163,7 +163,8 @@ def collect(iso):
                 desc = materials.get(str(q)) or (" ".join(it.get("text") or []) if not i else "")
                 counts[str(q) if q is not None else "", name, desc] += 1
     for k, connections in iso.at.items():
-        kind = "elbow" if iso.corner(k) else "tee" if len(connections) > 2 else None
+        node = d.get("nodes", {}).get(k, {})
+        kind = "olet" if node.get("olet") else "elbow" if iso.corner(k) else "tee" if len(connections) > 2 else None
         if len(connections) == 1 and iso.ends.get(k, {}).get("type") == "cap":
             g, end = connections[0]
             if not any(it["type"] == "cap" and min(abs(s - end * g["L"]) for s in it["s"]) < 2 for it in g["items"]):

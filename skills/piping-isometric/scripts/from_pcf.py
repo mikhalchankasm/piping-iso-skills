@@ -10,8 +10,8 @@ import math
 import iso_parts
 import route
 
-KIND = {"VT": "gate", "VG": "globe", "VB": "ball", "VC": "check", "VY": "butterfly", "VN": "needle", "VP": "plug", "VK": "plug",
-        "V3": "3way", "VR": "gate"}
+KIND = {"VT": "gate", "VG": "globe", "VV": "globe", "VB": "ball", "VC": "check", "VY": "butterfly", "VN": "needle",
+        "VP": "plug", "VK": "plug", "V3": "3way", "VR": "gate", "VE": "gate"}
 ENDS = {"FL": "flanged", "BW": "bw", "SW": "sw", "SC": "threaded"}
 TYPE = {"PIPE": "pipe", "PIPE-FIXED": "pipe", "ELBOW": "elbow", "BEND": "elbow", "ELBOW-REDUCING": "elbow", "TEE": "tee",
         "TEE-SET-ON": "tee", "TEE-STUB": "tee", "CROSS": "tee", "OLET": "olet", "REDUCER-CONCENTRIC": "reducer",
@@ -287,10 +287,18 @@ def convert(path, lang="en"):
             if len(e) < 2:
                 if t != "cap" and len(e) == 1 and "CENTRE-POINT" in a:
                     e.append((c, None))
+                elif t in ("cap", "orifice", "box") and (len(e) == 1 or "CO-ORDS" in a or "CENTRE-POINT" in a):
+                    pt0 = e[0][0] if e else c
+                    e = [(pt0, e[0][1] if e else None), (pt0, None)]
                 else:
                     unknown.append(k)
                     continue
-            if t == "cap" and math.dist(e[0][0], e[1][0]) < .5:       # its length is not known
+            if t in ("valve", "box", "bellows", "cap", "orifice"):
+                rows = [tag] if tag and p.get("pos") else list(dict.fromkeys(x for x in (tag, about) if x))
+                p["text"] = rows or ([k.title()] if t == "box" else [])
+            if t in ("cap", "orifice", "box") and math.dist(e[0][0], e[1][0]) < .5:       # its length is not known
+                if t == "box":
+                    p["type"] = t = "mark"
                 p["c"] = e[0][0]
             else:
                 p.update(p=e[0][0], q=e[1][0])
@@ -301,13 +309,14 @@ def convert(path, lang="en"):
                 bolts.append({"c": p["q"], "master": None, "bolts": bolt_data(a, kbolt),
                               "material": (code, desc.get(code) or (a.get("BOLT-ITEM-DESCRIPTION") or [""])[0], None)})
             if t in ("valve", "box", "bellows", "cap", "orifice"):
-                p["text"] = [x for x in (tag, about) if x] or ([k.title()] if t == "box" else [])
                 p["ends"] = ENDS.get(skey[2:4], "bw" if t == "cap" else "flanged")
             if t == "valve":
                 p["kind"] = "3way" if k == "VALVE-3WAY" else KIND.get(skey[:2], "gate")
                 for attr in a.get("COMPONENT-ATTRIBUTE9", []):
-                    if skey[:2] in ("", "VR") and attr.startswith("ISO-VALVE-KIND="):
+                    if skey[:2] in ("", "VR", "VE") and attr.startswith("ISO-VALVE-KIND="):
                         p["kind"] = attr.split("=", 1)[1]
+                    if attr.startswith("ISO-VALVE-DRIVE="):
+                        p["drive"] = attr.split("=", 1)[1]
                 codes = [row.split()[-1].upper() for row in a.get("END-POINT", [])]
                 if len(codes) == 2 and codes[0] == codes[1] and codes[0] in ENDS:
                     p["ends"] = ENDS[codes[0]]
@@ -319,6 +328,8 @@ def convert(path, lang="en"):
                     issues.append(f"{k} at {p['p']}: incomplete end types {codes}, check both joints")
                 if skey[:2] == "VR":
                     p["drive"] = "relief"
+                elif skey[:2] == "VE":
+                    p.setdefault("drive", "actuator")
             if t == "reducer":
                 p.update(bore_p=e[0][1] or 0, bore_q=e[1][1] or 0, ecc=k.endswith("ECCENTRIC") or None)
                 if e[0][1] and e[1][1]:

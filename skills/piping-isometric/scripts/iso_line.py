@@ -70,7 +70,7 @@ class Line:
         for g in self.legs:
             sizes = g["g"].get("takeouts", {})
             if not isinstance(sizes, dict) or any(n not in (g["a"], g["b"]) or
-                    not (self.corner(n) or len(self.at[n]) >= 3) or type(size) not in (int, float)
+                    not (self.corner(n) or len(self.at[n]) >= 3 or self.d.get("nodes", {}).get(n, {}).get("olet")) or type(size) not in (int, float)
                     or not 0 < size <= g["L"] + .001 for n, size in sizes.items()):
                 raise ValueError("takeouts must be positive distances to fitting faces on this leg")
             g["bores"] = iso_parts.bore_profile(g)
@@ -204,6 +204,8 @@ class Line:
         """What the elbow or tee at a node takes from every leg, mm. None: not given in the source."""
         if leg is not None and n in leg["g"].get("takeouts", {}):
             return leg["g"]["takeouts"][n]
+        if self.d.get("nodes", {}).get(n, {}).get("olet"):
+            return 0.0
         own = self.d.get("nodes", {}).get(n, {}).get("size")
         if self.corner(n):
             (g, e), (h, f) = self.at[n]
@@ -301,7 +303,7 @@ class Line:
 
     def corner(self, n):
         """Two legs meeting at an angle: an elbow."""
-        if len(self.at[n]) != 2:
+        if len(self.at[n]) != 2 or self.d.get("nodes", {}).get(n, {}).get("olet"):
             return False
         (g, _), (h, _) = self.at[n]
         return abs(unit(g["v"]).dot(unit(h["v"]))) < 0.999    # in space: on paper NE and U look the same

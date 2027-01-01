@@ -177,8 +177,8 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         shift = verts[path[0]] - o
         if np.linalg.norm(shift) > .0001:
             g["origin_offset"] = shift.round(6).tolist()
-        for n, adj, part in ((path[0], path[1], ids[0][2]), (path[-1], path[-2], ids[-1][2])):
-            if part.get("asymmetric") and np.linalg.norm(verts[n] - part["c"]) <= tol:
+        for n, adj, (_, _, part, kind) in ((path[0], path[1], ids[0]), (path[-1], path[-2], ids[-1])):
+            if kind == "olet" and olets.get(n) is part or part.get("asymmetric") and np.linalg.norm(verts[n] - part["c"]) <= tol:
                 g.setdefault("takeouts", {})[name(n)] = round(float(np.linalg.norm(verts[n] - verts[adj])), 4)
         if any(part.get("approx") == "length" for _, _, part, _ in ids):
             g["approx"] = True
@@ -254,7 +254,7 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
         if len(path) == 2 and ids[0][3] == "elbow":                   # an elbow with nothing after it
             g["bare"] += [name(n) for n in path if len(at[n]) > 1]
         g["items"].sort(key=lambda i: i["at"])
-        out.append({k: v for k, v in g.items() if v != []})
+        out.append({k: v for k, v in g.items() if v != [] or k == "pieces" and not g.get("approx") and not g.get("uncut")})
 
     def leg_of(seg):
         k = next(i for i, (ids, _) in enumerate(legs) if any(seg is x for x in ids))
@@ -299,6 +299,9 @@ def build(parts, tol=1.0, lang="en", start=None, ends_info=()):
             n = name(vid(corner))
             info[n] = {k: v for k, v in (("pos", p.get("pos")), ("size", p.get("size")),
                                          ("source_id", p.get("source_id")), ("text", " ".join(p.get("text") or []))) if v}
+    for n, p in olets.items():
+        info[name(n)] = {"olet": True, **{k: v for k, v in (("pos", p.get("pos")), ("source_id", p.get("source_id")),
+                                                            ("text", " ".join(p.get("text") or []))) if v is not None and v != ""}}
     ends = {}
     for n in pos:
         if len(at[n]) == 1:

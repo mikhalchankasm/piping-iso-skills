@@ -123,3 +123,26 @@ def test_a_spec_of_one_part_counts(tmp_path):
     f = pcf(tmp_path)
     f.write_text(f.read_text(encoding="utf-8").replace("    SKEY VTBW\n", "    SKEY VTBW\n    INSULATION-SPEC C-30\n"), encoding="utf-8")
     assert facts(f)[1] == ["in the file but not read: insulation (C-30)"]
+
+
+def test_valve_skeys_and_concise_tag_labels(tmp_path):
+    text = (
+        "UNITS-BORE MM\nUNITS-CO-ORDS MM\nPIPELINE-REFERENCE SKEYS\n"
+        "PIPE\n    END-POINT 0 0 0 100\n    END-POINT 500 0 0 100\n    ITEM-CODE P1\n    ITEM-DESCRIPTION Pipe DN100\n"
+        "VALVE\n    END-POINT 500 0 0 100 BW\n    END-POINT 750 0 0 100 BW\n    SKEY VVBW\n    TAG HV-1\n"
+        "    ITEM-CODE V1\n    ITEM-DESCRIPTION Stop valve, long catalogue text\n"
+        "VALVE\n    END-POINT 750 0 0 100 FL\n    END-POINT 1050 0 0 100 FL\n    SKEY VEFL\n    TAG XV-2\n"
+        "    ITEM-CODE V2\n    ITEM-DESCRIPTION Gate valve, motorized\n"
+        "INSTRUMENT\n    END-POINT 1050 0 0 100\n    END-POINT 1200 0 0 100\n    TAG FE-3\n    ITEM-DESCRIPTION FE-3\n"
+        "MATERIALS\nITEM-CODE P1\n    DESCRIPTION Pipe DN100\nITEM-CODE V1\n    DESCRIPTION Stop valve, long catalogue text\n"
+        "ITEM-CODE V2\n    DESCRIPTION Gate valve, motorized\n"
+    )
+    f = tmp_path / "skeys.pcf"
+    f.write_text(text, encoding="utf-8")
+    d, warn = from_pcf.convert(str(f))
+    assert not warn
+    v1, v2, inst = d["legs"][0]["items"]
+    assert (v1["kind"], v1["ends"], v1["text"]) == ("globe", "bw", ["HV-1"])
+    assert (v2["kind"], v2["ends"], v2.get("drive"), v2["text"]) == ("gate", "flanged", "actuator", ["XV-2"])
+    assert inst["text"] == ["FE-3"]
+

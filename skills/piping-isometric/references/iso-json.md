@@ -82,7 +82,7 @@ Usual sizes, centre to end, mm. **Take the pipe class of the project first**; wh
 | weld neck flange, ASME B16.5 Class 150 | 54 | 60 | 62 | 68 | 75 | 87 | 100 | 100 | 113 |
 
 ## Nodes and ends
-- `"nodes": {"B": {"pos": 2, "text": "EL +3.200", "elev": 3200}}`
+- `"nodes": {"B": {"pos": 2, "text": "EL +3.200", "elev": 3200}}` (`"olet": true` when a branch leg leaves a boss at `B`)
 - `"ends"`: `type` is `cont` (break mark), `open` or `cap`; `text` rows.
 - `elev` (mm) or `xyz` ([x, y, z], `null` where not given) in either: values **written in the source**. The check compares differences between nodes with the route. Give them whenever the source has them.
 

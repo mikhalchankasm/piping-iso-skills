@@ -253,3 +253,101 @@ def test_support_assembly_and_shared_bearing(tmp_path):
     first, second = doc["legs"][0]["items"]
     assert not warn and first["pos"] == [7, 7, 8] and (second["traverse_id"], second["od"]) == ("T-1", 89)
     assert lists(doc) == lists(d)
+
+
+def test_connected_olet_and_fitting_only_branch_keep_positions_and_round_trip(tmp_path):
+    text = (
+        HEAD
+        + "PIPE\n    END-POINT 0 0 0 100\n    END-POINT 2000 0 0 100\n    ITEM-CODE P100\n    ITEM-DESCRIPTION Pipe DN100\n"
+        + "OLET\n    CENTRE-POINT 1000 0 0\n    BRANCH1-POINT 1000 0 120 15\n    SKEY WTBW\n    ITEM-CODE OL15\n    ITEM-DESCRIPTION Weldolet 100x15\n"
+        + "BEND\n    END-POINT 1000 0 120 15 BW\n    END-POINT 1060 0 180 15 BW\n    CENTRE-POINT 1000 0 180\n    SKEY PB1D\n"
+        + "    ITEM-CODE BD15\n    ITEM-DESCRIPTION Bent tube DN15\n"
+        + "VALVE\n    END-POINT 1060 0 180 15 BW\n    END-POINT 1170 0 180 15 BW\n    SKEY VVBW\n    TAG PI-V1\n"
+        + "    ITEM-CODE VV15\n    ITEM-DESCRIPTION Root valve DN15\n"
+        + "INSTRUMENT\n    END-POINT 1170 0 180 15\n    END-POINT 1170 0 180 15\n    TAG PI-101\n"
+        + "    ITEM-CODE PG15\n    ITEM-DESCRIPTION Pressure gauge\n"
+        + "MATERIALS\n"
+        + "ITEM-CODE P100\n    DESCRIPTION Pipe DN100\n"
+        + "ITEM-CODE OL15\n    DESCRIPTION Weldolet 100x15\n"
+        + "ITEM-CODE BD15\n    DESCRIPTION Bent tube DN15\n"
+        + "ITEM-CODE VV15\n    DESCRIPTION Root valve DN15\n"
+        + "ITEM-CODE PG15\n    DESCRIPTION Pressure gauge\n"
+    )
+    d, warn = read(text, tmp_path)
+    assert not warn
+    d["specification"] = True
+    d["dimensions"] = {"detail": "all"}
+    err, vwarn = iso_validate.check(copy.deepcopy(d))
+    assert not err and not vwarn
+    got = rows(d)
+    assert got == {
+        ("pipe", "Pipe DN100"): ("1", "2 m"),
+        ("olet", "Weldolet 100x15"): ("2", "1"),
+        ("elbow", "Bent tube DN15"): ("3", "1"),
+        ("valve globe", "Root valve DN15"): ("4", "1"),
+        ("box", "Pressure gauge"): ("5", "1"),
+    }
+    sheet = iso_draw.Sheet(iso_draw.Iso(copy.deepcopy(d)))
+    sheet.compose()
+    assert not sheet.check()
+    # Exporting to PCF names the zero-length gauge left out and round-trips the connected OLET, pipe cuts and fittings cleanly.
+    notes = []
+    exported = to_pcf.convert(copy.deepcopy(d), notes=notes)
+    assert any("mark at" in n and "no length" in n for n in notes)
+    assert "OLET\n" in exported and "TEE\n" not in exported
+    again, rwarn = read(exported, tmp_path)
+    again["specification"] = True
+    assert not rwarn and not iso_validate.check(copy.deepcopy(again))[0]
+    expected_without_zero_len = {k: v for k, v in got.items() if k[0] != "box"}
+    assert rows(again) == expected_without_zero_len
+
+
+def test_actuator_drive_and_zero_length_orifice_from_pcf(tmp_path):
+    text = (
+        HEAD
+        + "PIPE\n    END-POINT 0 0 0 100\n    END-POINT 1000 0 0 100\n    MATERIAL-IDENTIFIER 1\n"
+        + "ORIFICE\n    END-POINT 500 0 0 100\n    END-POINT 500 0 0 100\n    TAG FE-1\n    MATERIAL-IDENTIFIER 2\n"
+        + "VALVE\n    END-POINT 1000 0 0 100 BW\n    END-POINT 1300 0 0 100 BW\n    SKEY VTBW\n    TAG XV-1\n"
+        + "    COMPONENT-ATTRIBUTE9 ISO-VALVE-DRIVE=actuator\n    MATERIAL-IDENTIFIER 3\n"
+        + "PIPE\n    END-POINT 1300 0 0 100\n    END-POINT 2000 0 0 100\n    MATERIAL-IDENTIFIER 1\n"
+        + "MATERIALS\nMATERIAL-IDENTIFIER 1\n    DESCRIPTION Pipe DN100\n"
+        + "MATERIAL-IDENTIFIER 2\n    DESCRIPTION Orifice plate\n"
+        + "MATERIAL-IDENTIFIER 3\n    DESCRIPTION Actuated gate valve\n"
+    )
+    d, warn = read(text, tmp_path)
+    assert not warn and not iso_validate.check(copy.deepcopy(d))[0]
+    items = [it for g in d["legs"] for it in g.get("items", [])]
+    orifice = next(it for it in items if it["type"] == "orifice")
+    valve = next(it for it in items if it["type"] == "valve")
+    assert "len" not in orifice and orifice["pos"] == 2 and orifice["text"] == ["FE-1"]
+    assert valve["drive"] == "actuator" and valve["text"] == ["XV-1"]
+    # Round-trip keeps actuator drive and tag without duplicating description
+    d_with_len = copy.deepcopy(d)
+    for g in d_with_len["legs"]:
+        g["items"] = [it for it in g.get("items", []) if it["type"] != "orifice"]
+    back_doc, back_warn = back(d_with_len, tmp_path)
+    back_valve = next(it for g in back_doc["legs"] for it in g.get("items", []) if it["type"] == "valve")
+    assert not back_warn and back_valve.get("drive") == "actuator" and back_valve["text"] == ["XV-1"]
+
+
+def test_diagonal_elbow_to_elbow_weld_with_millimetre_thousandths_round_trips(tmp_path):
+    # 30 / sqrt(2) = 21.213 and 75 / sqrt(2) = 53.033 at 3-decimal PCF precision give
+    # hypot(74.246, 74.246) = 104.9997 mm < 30 + 75 = 105.0 mm by 0.0003 mm.
+    text = (
+        HEAD
+        + "PIPE\n    END-POINT 0 0 0 50\n    END-POINT 0 0 295.754 50\n    MATERIAL-IDENTIFIER 1\n"
+        + "ELBOW\n    END-POINT 0 0 295.754 50 BW\n    END-POINT 0 21.213 346.967 50 BW\n"
+        + "    CENTRE-POINT 0 0 325.754\n    SKEY ELBW\n    MATERIAL-IDENTIFIER 2\n"
+        + "ELBOW\n    END-POINT 0 21.213 346.967 50 BW\n    END-POINT 75 74.246 400 50 BW\n"
+        + "    CENTRE-POINT 0 74.246 400\n    SKEY ELBW\n    MATERIAL-IDENTIFIER 3\n"
+        + "PIPE\n    END-POINT 75 74.246 400 50\n    END-POINT 500 74.246 400 50\n    MATERIAL-IDENTIFIER 1\n"
+        + "MATERIALS\nMATERIAL-IDENTIFIER 1\n    DESCRIPTION Pipe DN50\n"
+        + "MATERIAL-IDENTIFIER 2\n    DESCRIPTION Elbow 45 DN50\n"
+        + "MATERIAL-IDENTIFIER 3\n    DESCRIPTION Elbow 90 DN50\n"
+    )
+    d, warn = read(text, tmp_path)
+    assert not warn and not iso_validate.check(copy.deepcopy(d))[0]
+    again, rwarn = back(d, tmp_path)
+    assert not rwarn and not iso_validate.check(copy.deepcopy(again))[0]
+
+

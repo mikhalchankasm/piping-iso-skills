@@ -93,9 +93,30 @@ def convert(data, dn=None, elbow_r=None, notes=None):
         v = (iso.pts[g["b"]] - iso.pts[g["a"]]) / g["L"]
         return v if e == 0 else -v
 
+    def is_olet(n):
+        return bool(data.get("nodes", {}).get(n, {}).get("olet"))
+
+    def olet_branch(n, v):
+        hit = next(((g, e) for g, e in v if iso.takeout(n, g)), None)
+        if hit or len(v) != 3:
+            return hit or v[-1]
+        ways = [way(g, e) for g, e in v]
+        i, j = min(((i, j) for i in range(3) for j in range(i)), key=lambda t: ways[t[0]].dot(ways[t[1]]))
+        return v[({0, 1, 2} - {i, j}).pop()]
+
     cut, assumed = {}, set()                                          # what elbows and tees take from each leg end
     for n, v in iso.at.items():
-        if iso.corner(n) or len(v) == 3:
+        if is_olet(n) and len(v) >= 2:
+            bg, be = olet_branch(n, v)
+            for g, e in v:
+                if g is bg and e == be:
+                    size = iso.takeout(n, g) or max(bore(h, f) for h, f in v)
+                    if not iso.takeout(n, g):
+                        assumed.add(n)
+                    cut[g["i"], e] = size if iso.takeout(n, g) else min(size, g["L"] * .49)
+                else:
+                    cut[g["i"], e] = 0.0
+        elif iso.corner(n) or len(v) == 3:
             for g, e in v:
                 d = bore(g, e)
                 if iso.corner(n):
@@ -114,7 +135,13 @@ def convert(data, dn=None, elbow_r=None, notes=None):
     if assumed:
         notes.append("fitting size not given, taken as 1.5 bores for an elbow and one bore for a tee: " + ", ".join(sorted(assumed)))
     for n, v in iso.at.items():
-        if iso.corner(n) or len(v) == 3:
+        if is_olet(n) and len(v) >= 2:
+            rough = [GUESS + "SIZE"] if n in assumed else []
+            bg, be = olet_branch(n, v)
+            comp("OLET", ["CENTRE-POINT " + P(iso.model_nodes[n]),
+                          "BRANCH1-POINT " + P(iso.model_nodes[n] + way(bg, be) * cut[bg["i"], be], bore(bg, be))],
+                 "WTBW", rough, node_pos(n))
+        elif iso.corner(n) or len(v) == 3:
             rough = [GUESS + "SIZE"] if n in assumed else []
             pts = [(iso.model_nodes[n] + way(g, e) * cut[g["i"], e], bore(g, e), way(g, e)) for g, e in v]
             if len(v) == 2:
@@ -128,7 +155,7 @@ def convert(data, dn=None, elbow_r=None, notes=None):
         def point(station):
             return iso.model_point(g, station)
         t, stop = cut.get((g["i"], 0), 0.0), g["L"] - cut.get((g["i"], 1), 0.0)
-        if t > stop + 1e-4:
+        if t > stop + .5:
             raise ValueError(f"fittings exceed leg {g['a']}-{g['b']}")
 
         whole = g["g"].get("approx")
@@ -189,7 +216,7 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 comp("CAP", ports, "KABW", extra, pos)
                 continue
             if b - a < .5:
-                if it["type"] not in ("mark", "weld"):
+                if it["type"] not in ("mark", "weld") or it["type"] == "mark" and it.get("pos") is not None:
                     notes.append(f"leg {g['a']}-{g['b']}: {it['type']} at {it['at']:g} mm has no length, left out (field len)")
                 continue
             pipe(t, a, loose or it.get("approx"))
@@ -201,6 +228,8 @@ def convert(data, dn=None, elbow_r=None, notes=None):
                 skey = symbol + codes[0] if codes[0] == codes[1] else it.get("skey")
                 if not skey or symbol == "VR" and it.get("kind", "gate") != "gate":     # no SKEY says it
                     extra.append("COMPONENT-ATTRIBUTE9 ISO-VALVE-KIND=" + it.get("kind", "gate"))
+                if it.get("drive") == "actuator":
+                    extra.append("COMPONENT-ATTRIBUTE9 ISO-VALVE-DRIVE=actuator")
                 comp("VALVE", [x + " " + code for x, code in zip(e, codes)], skey, extra, pos)
             elif it["type"] == "flange":
                 f = ["BW", "FL"] if it.get("face", "b") == "b" else ["FL", "BW"]

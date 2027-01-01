@@ -44,7 +44,7 @@ class Dimensions(Line):
             self.choose_stops(g)
 
     def dimension_node(self, n):
-        if self.detail == "overall" or (not self.corner(n) and len(self.at[n]) <= 2):
+        if self.detail == "overall" or self.d.get("nodes", {}).get(n, {}).get("olet") or (not self.corner(n) and len(self.at[n]) <= 2):
             return False
         key = "elbows" if self.corner(n) else "tees"
         enabled = self.dimensions.get(key, self.detail == "all")
